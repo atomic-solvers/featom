@@ -21,34 +21,41 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up micromamba
-        uses: mamba-org/setup-micromamba@v1
+        uses: mamba-org/setup-micromamba@v2
         with:
           environment-file: environment.yml
           init-shell: bash
           cache-environment: true
-          post-cleanup: 'all'
 
       - name: Prepare Doxygen prerequisites
         shell: bash -el {0}
         run: |
+          set -euo pipefail
           cd apidocs
-          # Get external tags for C++ standard library linking
           mkdir -p tags
-          curl -L https://upload.cppreference.com/mwiki/images/f/f8/cppreference-doxygen-web.tag.xml -o tags/cppreference-doxygen-web.tag.xml
-          # Get the Doxygen theme
-          wget https://github.com/HaoZeke/doxyYoda/releases/download/0.0.2/doxyYoda_0.0.2.tar.gz
-          tar xf doxyYoda_0.0.2.tar.gz
+          curl -fsSL --retry 3 --retry-delay 2 --max-time 60 \
+            https://upload.cppreference.com/mwiki/images/f/f8/cppreference-doxygen-web.tag.xml \
+            -o tags/cppreference-doxygen-web.tag.xml \
+            || echo "warn: cppreference tag download failed; continuing without it"
+          curl -fsSL https://github.com/HaoZeke/doxyYoda/releases/download/v0.2.2/doxyYoda_0.2.2.tar.gz \
+            -o doxyYoda_0.2.2.tar.gz
+          echo "edbd5f13cd2a611cccd5a8e020df3298b084056f48cb8b5ae07c461ecc97ae3a  doxyYoda_0.2.2.tar.gz" | sha256sum -c -
+          tar xf doxyYoda_0.2.2.tar.gz
+          sed -i 's|<script defer src="https://antics-api.turtletech.us/antics.js"></script>|<script defer src="https://antics-api.turtletech.us/antics.js" data-token="5172993cd7f74675a9384d226aa77a98"></script>|g' doxyYoda/html/header.html
 
       - name: Generate Doxygen documentation
         shell: bash -el {0}
         run: doxygen apidocs/Doxygen-featom.cfg
 
+      - uses: actions/configure-pages@v5
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'atomic-solvers/featom'
+
       - name: Upload documentation artifact
-        uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'atomic-solvers/featom'
+        uses: actions/upload-pages-artifact@v3
         with:
-          name: github-pages
-          path: html/
-          if-no-files-found: error
+          path: html
+
   deploy:
     needs: build_docs
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'atomic-solvers/featom'
