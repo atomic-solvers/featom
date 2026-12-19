@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none" role="img" aria-labelledby="featomFaviconTitle">
+  <title id="featomFaviconTitle">featom</title>
+  <desc>Simplified featom badge. Shell radii 6.15, 7.36, 13.15 from meshexp(rmin=6.15, rmax=13.15, a=4.8, N=2). Three Gauss-Lobatto nodes on the outer element. Crest is r^2 |R_32(r)|^2.</desc>
+  <defs>
+    <linearGradient id="favBadge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1a2f4b"/>
+      <stop offset="1" stop-color="#0f1b2d"/>
+    </linearGradient>
+    <radialGradient id="favNuc" cx="0.42" cy="0.38" r="0.62">
+      <stop offset="0" stop-color="#fef3c7"/>
+      <stop offset="0.42" stop-color="#fbbf24"/>
+      <stop offset="0.75" stop-color="#f59e0b"/>
+      <stop offset="1" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="favWell">
+      <rect x="2.7" y="2.7" width="26.6" height="26.6" rx="6.2"/>
+    </clipPath>
+  </defs>
+  <rect x="1" y="1" width="30" height="30" rx="7" fill="url(#favBadge)"/>
+  <rect x="2.15" y="2.15" width="27.7" height="27.7" rx="6.3" fill="none" stroke="#335c85" stroke-width="0.9"/>
+  <g clip-path="url(#favWell)">
+    <circle cx="16" cy="16" r="6.15" fill="none" stroke="#7dd3fc" stroke-width="1.05" opacity="0.7"/>
+    <circle cx="16" cy="16" r="7.36" fill="none" stroke="#7dd3fc" stroke-width="1.05" opacity="0.7"/>
+    <circle cx="16" cy="16" r="13.15" fill="none" stroke="#7dd3fc" stroke-width="1.35" opacity="0.95"/>
+    <path d="M29.12,15.08L29.04,14.30L28.92,13.53L28.75,12.77L28.53,12.01L28.27,11.27L27.97,10.55L27.62,9.85L27.24,9.17L26.81,8.51L26.35,7.88L25.84,7.28L25.31,6.71L24.74,6.17L24.14,5.67L23.51,5.20L22.85,4.78L22.17,4.39" fill="none" stroke="#e0f2fe" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M18.58,11.14L22.17,4.39" fill="none" stroke="#fbbf24" stroke-width="1.15" stroke-linecap="round"/>
+    <path d="M21.17,14.12L28.36,11.50" fill="none" stroke="#fbbf24" stroke-width="0.9" stroke-linecap="round"/>
+    <path d="M22.65,13.52L22.73,13.40L22.80,13.22L22.84,12.98L22.85,12.68L22.85,12.31L22.82,11.89L22.78,11.44L22.74,10.97L22.70,10.50L22.66,10.06L22.64,9.65L22.64,9.29L22.66,9.00L22.70,8.77L22.77,8.60L22.86,8.50L22.97,8.47L23.10,8.48L23.25,8.55L23.42,8.66L23.60,8.80L23.79,8.97L23.98,9.15L24.18,9.35L24.38,9.55L24.58,9.76L24.78,9.96L24.98,10.15L25.17,10.33L25.36,10.50L25.54,10.66L25.72,10.80L25.89,10.93L26.06,11.04L26.23,11.14L26.38,11.23L26.54,11.30L26.69,11.36L26.83,11.41L26.97,11.45L27.11,11.48L27.24,11.50L27.37,11.51L27.50,11.51L27.63,11.51L27.75,11.51L27.87,11.49L27.93,11.66L27.82,11.70L27.71,11.74L27.60,11.78L27.49,11.82L27.37,11.86L27.26,11.90L27.15,11.94L27.04,11.98L26.93,12.02L26.81,12.06L26.70,12.10L26.59,12.15L26.48,12.19L26.37,12.23L26.25,12.27L26.14,12.31L26.03,12.35L25.92,12.39L25.81,12.43L25.69,12.47L25.58,12.51L25.47,12.55L25.36,12.59L25.25,12.63L25.14,12.68L25.02,12.72L24.91,12.76L24.80,12.80L24.69,12.84L24.58,12.88L24.46,12.92L24.35,12.96L24.24,13.00L24.13,13.04L24.02,13.08L23.90,13.12L23.79,13.16L23.68,13.20L23.57,13.25L23.46,13.29L23.34,13.33L23.23,13.37L23.12,13.41L23.01,13.45L22.90,13.49L22.78,13.53L22.67,13.57Z" fill="#e0f2fe" opacity="0.45"/>
+    <path d="M22.65,13.52L22.73,13.40L22.80,13.22L22.84,12.98L22.85,12.68L22.85,12.31L22.82,11.89L22.78,11.44L22.74,10.97L22.70,10.50L22.66,10.06L22.64,9.65L22.64,9.29L22.66,9.00L22.70,8.77L22.77,8.60L22.86,8.50L22.97,8.47L23.10,8.48L23.25,8.55L23.42,8.66L23.60,8.80L23.79,8.97L23.98,9.15L24.18,9.35L24.38,9.55L24.58,9.76L24.78,9.96L24.98,10.15L25.17,10.33L25.36,10.50L25.54,10.66L25.72,10.80L25.89,10.93L26.06,11.04L26.23,11.14L26.38,11.23L26.54,11.30L26.69,11.36L26.83,11.41L26.97,11.45L27.11,11.48L27.24,11.50L27.37,11.51L27.50,11.51L27.63,11.51L27.75,11.51L27.87,11.49" fill="none" stroke="#e0f2fe" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="22.91" cy="13.48" r="1.15" fill="#fbbf24" stroke="#0f1b2d" stroke-width="0.4"/>
+    <circle cx="25.64" cy="12.49" r="0.95" fill="#7dd3fc" stroke="#0f1b2d" stroke-width="0.4"/>
+    <circle cx="28.36" cy="11.50" r="1.15" fill="#fbbf24" stroke="#0f1b2d" stroke-width="0.4"/>
+    <circle cx="16" cy="16" r="4.7" fill="url(#favNuc)"/>
+    <circle cx="16" cy="16" r="3.15" fill="#f59e0b"/>
+    <circle cx="16" cy="16" r="1.45" fill="#fef3c7"/>
+  </g>
+</svg>

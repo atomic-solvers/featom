@@ -1,20 +1,19 @@
 module hf
 
 use types, only: dp
-use mesh,  only: meshexp
 use feutils, only: define_connect, get_quad_pts, get_parent_quad_pts_wts, &
-                   get_parent_nodes, phih, dphih, c2fullc2, fe2quad_core, get_nodes, &
-                   integrate, proj_fn, phih_array, dphih_array
-use linalg, only: eigh
-use fe,     only: assemble_radial_H, assemble_radial_S, assemble_radial_H_setup, &
-                   assemble_radial_H_complete
+                   get_parent_nodes, c2fullc2, fe2quad_core, get_nodes, &
+                   integrate, tabulate_phih_dphih
+use fe,     only: assemble_radial_S, assemble_radial_H_setup_band, &
+                   assemble_radial_H_V_band
 use constants, only: pi
-use hartree_screening, only: assemble_poisson_A, hartree_potential3
+use hartree_screening, only: assemble_poisson_A_band, hartree_potential3_band, &
+                   poisson_gj_cache_t, poisson_gj_setup, hartree_potential_gj_cached
 use mixings, only: mixing_anderson
 use states,  only: get_atomic_states_nonrel_focc, nlf2focc, get_atomic_states_nonrel
 use energies, only: thomas_fermi_potential
-use iso_c_binding, only: c_double, c_int
-use solvers, only: solve_eig_irange, solve_sym_setup
+use solvers, only: solve_spd_band_setup, eig_band_cache_t, solve_eig_band_warm
+use rgsafemath, only: repro_sum
 implicit none
 private
 public solve_hf_schroed
@@ -35,15 +34,19 @@ subroutine solve_hf_schroed(Z, p, xiq, wtq, xe, eps, energies, Etot, V, DOFs)
     integer, allocatable :: in(:, :), ib(:, :), in_p(:, :), ib_p(:, :)
     real(dp), allocatable :: xq(:, :), phihq(:,:), dphihq(:,:)
     real(dp), allocatable :: phihq_p(:,:), dphihq_p(:,:)
+    type(poisson_gj_cache_t) :: pcache
+    logical :: use_green_poisson
 
-    integer :: n, Lmax, l, i, j, al, eimax, iter
+    integer :: n, Lmax, l, i, j, eimax, iter
     integer, allocatable :: no(:), lo(:), focc_idx(:,:)
-    real(dp), allocatable :: focc(:,:), fo(:)
+    real(dp), allocatable :: focc(:,:), fo(:), fo_idx(:), focc_idx_r(:,:)
 
-    real(dp), allocatable :: H(:,:), S(:), D(:,:), lam(:), fullc(:)
-    real(dp), allocatable :: Hl(:,:,:)      ! per-l base H (no V)
-    real(dp), allocatable :: Am_p(:,:), bv_p(:)
-    integer, allocatable :: ipiv(:)
+    real(dp), allocatable :: S(:), fullc(:)
+    real(dp), allocatable :: AB_p(:,:)
+    real(dp), allocatable :: H_kin_b(:,:), H_cent_b(:,:), H_V_b(:,:), H_b(:,:)
+    real(dp), allocatable :: S_band(:,:), D_scaled(:,:), D_prev(:,:,:), lam_prev(:,:)
+    logical, allocatable :: has_prev(:)
+    type(eig_band_cache_t), allocatable :: eig_cache(:)
 
     real(dp), allocatable :: uq(:,:), rho(:,:), n_r(:,:), Vee(:,:), Vx(:,:), Vin(:,:), Vout(:,:), Veff(:,:)
     real(dp), allocatable :: orbitals(:,:,:), orbital_densities(:,:,:)
@@ -75,28 +78,26 @@ subroutine solve_hf_schroed(Z, p, xiq, wtq, xe, eps, energies, Etot, V, DOFs)
     allocate(xq(Nq,Ne)); call get_quad_pts(xe, xiq, xq)
     allocate(xn(Nn));    call get_nodes(xe, xin, xn)
 
-    pp = 2*p
-    Nn_p = Ne*pp + 1
-    allocate(xin_p(pp+1));  call get_parent_nodes(2, pp, xin_p)
-    allocate(in_p(pp+1,Ne), ib_p(pp+1,Ne)); call define_connect(2, 1, Ne, pp, in_p, ib_p)
-    Nb_p = maxval(ib_p)
-    if (Nn_p /= maxval(in_p)) error stop 'Wrong size for Nn_p'
-    allocate(xn_p(Nn_p));   call get_nodes(xe, xin_p, xn_p)
-
     allocate(phihq(Nq,p+1), dphihq(Nq,p+1))
-    allocate(phihq_p(Nq,pp+1), dphihq_p(Nq,pp+1))
-    do al=1, p+1
-        call phih_array(xin,  al, xiq, phihq(:,al))
-        call dphih_array(xin, al, xiq, dphihq(:,al))
-    end do
-    do al=1, pp+1
-        call phih_array(xin_p,  al, xiq, phihq_p(:,al))
-        call dphih_array(xin_p, al, xiq, dphihq_p(:,al))
-    end do
+    call tabulate_phih_dphih(xin, xiq, phihq, dphihq)
+
+    use_green_poisson = (abs(xe(1)) <= tiny(1.0_dp))
+    if (use_green_poisson) then
+        call poisson_gj_setup(xe, xiq, wtq, xiq, wtq, -2.0_dp, pcache)
+    else
+        pp = 2*p
+        Nn_p = Ne*pp + 1
+        allocate(xin_p(pp+1));  call get_parent_nodes(2, pp, xin_p)
+        allocate(in_p(pp+1,Ne), ib_p(pp+1,Ne)); call define_connect(2, 1, Ne, pp, in_p, ib_p)
+        Nb_p = maxval(ib_p)
+        if (Nn_p /= maxval(in_p)) error stop 'Wrong size for Nn_p'
+        allocate(xn_p(Nn_p));   call get_nodes(xe, xin_p, xn_p)
+        allocate(phihq_p(Nq,pp+1), dphihq_p(Nq,pp+1))
+        call tabulate_phih_dphih(xin_p, xiq, phihq_p, dphihq_p)
+    end if
 
     n = Nb
-    allocate(H(n,n), S(n))
-    allocate(D(n,n), lam(n), fullc(Nn))
+    allocate(S(n), fullc(Nn))
     allocate(uq(Nq,Ne), rho(Nq,Ne), n_r(Nq,Ne))
     allocate(Vee(Nq,Ne), Vx(Nq,Ne), Vin(Nq,Ne), Vout(Nq,Ne), Veff(Nq,Ne))
 
@@ -114,40 +115,51 @@ subroutine solve_hf_schroed(Z, p, xiq, wtq, xe, eps, energies, Etot, V, DOFs)
     print *, "=============================================================="
     print *, "Restricted Hartree-Fock: Slater-SCF + exact exchange (all l via multipoles)"
     print *, "=============================================================="
-    print *, "Iter |   E_Slater (Ha)  |  dE      |  ||ΔV||_L2"
+    print *, "Iter |   E_Slater (Ha)  |  dE      |  ||dV||_L2"
 
     call assemble_radial_S(xin, xe, ib, wtq_lob, S)
     do i=1, size(S)
         S(i) = 1.0_dp/sqrt(S(i))
     end do
 
-    allocate(Am_p(Nb_p,Nb_p), bv_p(Nb_p), ipiv(Nb_p))
-    Am_p = 0.0_dp
-    call assemble_poisson_A(xin_p, xe, ib_p, xiq, wtq, dphihq_p, Am_p)
-    call solve_sym_setup(Am_p, ipiv)
+    if (.not. use_green_poisson) then
+        allocate(AB_p(pp + 1, Nb_p))
+        call assemble_poisson_A_band(xin_p, xe, ib_p, xiq, wtq, dphihq_p, AB_p)
+        call solve_spd_band_setup(AB_p, pp)
+    end if
 
-    allocate(Hl(n,n,0:Lmax))
-    call assemble_radial_H_setup(0, Lmax, xin, xe, ib, xiq, wtq, phihq, dphihq, Hl)
-
-    allocate(focc_idx(size(focc,1), 0:Lmax)); focc_idx = 0
-    j = 1
-    do l=0, Lmax
-        do i=1, size(focc,1)
-            if (focc(i,l) > 0.0_dp) then
-                focc_idx(i,l) = j
-                j = j + 1
-            end if
+    allocate(H_kin_b(p + 1, n), H_cent_b(p + 1, n), H_V_b(p + 1, n), H_b(p + 1, n))
+    allocate(S_band(p + 1, n))
+    call assemble_radial_H_setup_band(xin, xe, ib, xiq, wtq, phihq, dphihq, &
+        H_kin_b, H_cent_b)
+    S_band = 0.0_dp
+    do j = 1, n
+        do i = j, min(n, j + p)
+            S_band(1 + i - j, j) = S(i)*S(j)
         end do
     end do
+    allocate(D_prev(n, size(focc, 1), 0:Lmax), lam_prev(size(focc, 1), 0:Lmax))
+    allocate(D_scaled(n, size(focc, 1)), has_prev(0:Lmax), eig_cache(0:Lmax))
+    D_prev = 0
+    lam_prev = 0
+    has_prev = .false.
+
+    allocate(fo_idx(size(fo)))
+    do i = 1, size(fo)
+        fo_idx(i) = real(i, dp)
+    end do
+    call nlf2focc(no, lo, fo_idx, focc_idx_r)
+    allocate(focc_idx(size(focc_idx_r, 1), lbound(focc_idx_r, 2):ubound(focc_idx_r, 2)))
+    focc_idx = int(focc_idx_r)
 
     allocate(orbitals(Nq,Ne,nband), orbital_densities(Nq,Ne,nband))
 
     call mixing_anderson(Ffunc, integral, reshape(Vin, [Nq*Ne]), &
                          nband, scf_max_iter, scf_alpha, scf_L2_eps, scf_eig_eps, tmp)
 
-    call compute_exact_hf_exchange_all_l(xe, xiq, wtq, xq, orbitals, focc_idx, focc, E_x_exact)
+    call compute_exact_hf_exchange_all_l(xe, wtq, xq, orbitals, focc_idx, focc, E_x_exact)
 
-    E_band      = sum(fo * energies)
+    E_band      = repro_sum(fo*energies)
     n_r         = -rho
     En_coupling = 4.0_dp*pi * integrate(xe, wtq, n_r * (Vee + Vx) * xq**2)
     E_H         = 0.5_dp * 4.0_dp*pi * integrate(xe, wtq, n_r * Vee * xq**2)
@@ -164,7 +176,7 @@ contains
     subroutine Ffunc(x, y, eng)
         real(dp), intent(in)  :: x(:)
         real(dp), intent(out) :: y(:), eng(:)
-        integer :: i_local, j_local, idx
+        integer :: i_local, idx
 
         Etot_old = Etot
         iter     = iter + 1
@@ -173,34 +185,32 @@ contains
         idx      = 0
 
         Veff = Vin - real(Z,dp)/xq
+        call assemble_radial_H_V_band(Veff, xin, xe, ib, xiq, wtq, phihq, H_V_b)
 
         do l=0, Lmax
-            call assemble_radial_H_complete(Veff, xin, xe, ib, xiq, wtq, phihq, Hl(:,:,l), H)
-
-            do concurrent(i_local=1:size(S), j_local=1:size(S), i_local >= j_local)
-                H(i_local,j_local) = H(i_local,j_local) * S(i_local) * S(j_local)
-            end do
-
             eimax = 0
             do i_local=1, size(focc,1)
                 if (focc(i_local,l) > 0.0_dp) eimax = i_local
             end do
             if (eimax == 0) cycle
 
-            call solve_eig_irange(H, 1, eimax, lam, D)
+            H_b = (H_kin_b + real(l*(l + 1), dp)*H_cent_b + H_V_b)*S_band
+            call solve_eig_band_warm(H_b, p, eimax, lam_prev(:, l), &
+                D_prev(:, :, l), has_prev(l), cache=eig_cache(l))
+            has_prev(l) = .true.
 
-            do i_local=1, size(S)
-                D(i_local,1:eimax) = D(i_local,1:eimax) * S(i_local)
+            do i_local=1, eimax
+                D_scaled(:, i_local) = D_prev(:, i_local, l)*S(:)
             end do
 
             do i_local=1, eimax
                 if (focc(i_local,l) <= tiny(1.0_dp)) cycle
 
-                call c2fullc2(in, ib, D(:Nb,i_local), fullc)
+                call c2fullc2(in, ib, D_scaled(:Nb, i_local), fullc)
                 call fe2quad_core(xe, xin, in, fullc, phihq, uq)
 
                 idx = focc_idx(i_local,l)
-                eng(idx)                  = lam(i_local)
+                eng(idx)                  = lam_prev(i_local, l)
                 orbitals(:,:,idx)         = uq
                 orbital_densities(:,:,idx)= (uq/xq)**2 / (4.0_dp*pi)
 
@@ -209,14 +219,18 @@ contains
         end do
         energies = eng
 
-        Vee = hartree_potential3(sum(fo), pp, xe, xin_p, in_p, ib_p, xiq, wtq, &
-                                 phihq_p, Am_p, ipiv, -4.0_dp*pi*rho)
+        if (use_green_poisson) then
+            Vee = hartree_potential_gj_cached(pcache, -4.0_dp*pi*rho)
+        else
+            Vee = hartree_potential3_band(sum(fo), pp, xe, xin_p, in_p, ib_p, xiq, wtq, &
+                xq, phihq_p, AB_p, -4.0_dp*pi*rho)
+        end if
 
         call slater_exchange_potential(-rho, Vx)
         Vout = Vee + Vx
 
         E_x_LDA     = 0.75_dp * 4.0_dp*pi * integrate(xe, wtq, (-rho) * Vx  * xq**2)
-        E_band      = sum(fo * energies)
+        E_band      = repro_sum(fo*energies)
         E_H         = 0.5_dp * 4.0_dp*pi * integrate(xe, wtq, (-rho) * Vee * xq**2)
         En_coupling = 4.0_dp*pi * integrate(xe, wtq, (-rho) * (Vee + Vx) * xq**2)
         Etot_Slater = E_band - En_coupling + E_H + E_x_LDA
@@ -253,249 +267,197 @@ subroutine slater_exchange_potential(n, Vx)
 end subroutine slater_exchange_potential
 
 
-subroutine compute_exact_hf_exchange_all_l(xe, xiq, wtq, xq, orbitals, focc_idx, focc, E_x)
+subroutine compute_exact_hf_exchange_all_l(xe, wtq, xq, orbitals, focc_idx, focc, E_x)
     ! Exact HF exchange for all occupied (n,l) pairs via multipole expansion.
-    ! Angular factor: (2l_i+1)(2l_j+1) * [ ( l_i  k  l_j ; 0 0 0 ) ]^2
-    ! Radial integral R_k uses P(r)=u(r) with ∫ u^2 dr = 1 (no r^2 factor).
+    ! Angular factor: (2*l_i+1)*(2*l_j+1) * (3j(l_i, k, l_j; 0, 0, 0))**2
+    ! Radial integral R_k uses P(r) = u(r) with integral u**2 dr = 1 (no r**2 factor).
+    ! R_k(a,b) = R_k(b,a), so each unordered pair is accumulated once with weight 2.
 
-    real(dp), intent(in) :: xe(:), xiq(:), wtq(:), xq(:,:)
+    real(dp), intent(in) :: xe(:), wtq(:), xq(:,:)
     real(dp), intent(in) :: orbitals(:,:,:)
     integer,  intent(in) :: focc_idx(:,0:)
     real(dp), intent(in) :: focc(:,0:)
     real(dp), intent(out):: E_x
 
-    integer :: Nq, Ne, nbocc, a, b, n_i, l_i, n_j, l_j, k, kmin, kmax
-    integer, allocatable :: bands(:), nlist(:), llist(:)
-    real(dp) :: threej, angfac, Rk
-    real(dp), allocatable :: A_t(:,:), r(:), wJ(:), Avals(:), rpk(:), rpn(:)
+    integer :: Nq, Ne, M, nbocc, a, b, n_i, l_i, l_j, k, kmin, kmax
+    integer :: e, q, ofs, m_idx, nterm, nterm_max
+    integer, allocatable :: bands(:), llist(:), ord_global(:)
+    real(dp) :: threej, angfac, Rk, symfac, he, rr, wq
+    real(dp) :: tinyr
+    real(dp), allocatable :: A_t(:,:), r(:), wJ(:), rS(:), wJS(:)
+    real(dp), allocatable :: Avals(:), AS(:), rpk(:), rpn(:)
+    real(dp), allocatable :: prefix(:), suffix(:), terms(:), ex_terms(:)
 
-    Nq = size(xq,1); Ne = size(xq,2)
+    Nq = size(xq, 1)
+    Ne = size(xq, 2)
+    M = Nq*Ne
+    tinyr = 1.0e-24_dp
 
-    ! Build occupied (n,l) list
     nbocc = 0
-    do l_i = 0, ubound(focc,2)
-        do n_i = 1, size(focc,1)
-            if (focc(n_i,l_i) > 0.0_dp) nbocc = nbocc + 1
+    do l_i = 0, ubound(focc, 2)
+        do n_i = 1, size(focc, 1)
+            if (focc(n_i, l_i) > 0.0_dp) nbocc = nbocc + 1
         end do
     end do
     if (nbocc == 0) then
-        E_x = 0.0_dp; return
+        E_x = 0.0_dp
+        return
     end if
-    allocate(bands(nbocc), nlist(nbocc), llist(nbocc))
+    allocate(bands(nbocc), llist(nbocc))
     nbocc = 0
-    do l_i = 0, ubound(focc,2)
-        do n_i = 1, size(focc,1)
-            if (focc(n_i,l_i) > 0.0_dp) then
+    do l_i = 0, ubound(focc, 2)
+        do n_i = 1, size(focc, 1)
+            if (focc(n_i, l_i) > 0.0_dp) then
                 nbocc = nbocc + 1
-                bands(nbocc) = focc_idx(n_i,l_i)
-                nlist(nbocc) = n_i
+                bands(nbocc) = focc_idx(n_i, l_i)
                 llist(nbocc) = l_i
             end if
         end do
     end do
 
-    allocate(A_t(Nq,Ne))
-    allocate(r(Nq*Ne), wJ(Nq*Ne), Avals(Nq*Ne), rpk(Nq*Ne), rpn(Nq*Ne))
+    allocate(A_t(Nq, Ne))
+    allocate(r(M), wJ(M), rS(M), wJS(M), ord_global(M))
+    allocate(Avals(M), AS(M), rpk(M), rpn(M), prefix(M), suffix(M), terms(2*M))
+    nterm_max = (nbocc*(nbocc + 1))/2*(2*maxval(llist) + 1)
+    allocate(ex_terms(nterm_max))
 
-    E_x = 0.0_dp
+    ! Radii and angular weights do not depend on the orbital pair or on k.
+    ofs = 0
+    do e = 1, Ne
+        he = 0.5_dp*(xe(e + 1) - xe(e))
+        do q = 1, Nq
+            ofs = ofs + 1
+            rr = max(xq(q, e), tinyr)
+            wq = wtq(q)*he
+            r(ofs) = rr
+            wJ(ofs) = wq
+        end do
+    end do
+    call argsort_ascending_global(r, ord_global)
+    do m_idx = 1, M
+        rS(m_idx) = r(ord_global(m_idx))
+        wJS(m_idx) = wJ(ord_global(m_idx))
+    end do
 
+    nterm = 0
     do a = 1, nbocc
         l_i = llist(a)
-        n_i = nlist(a)
-        do b = 1, nbocc
+        do b = a, nbocc
             l_j = llist(b)
-            n_j = nlist(b)
-
-            ! Pair product P_i P_j = u_i u_j
-            A_t = orbitals(:,:,bands(a)) * orbitals(:,:,bands(b))
-
+            if (b == a) then
+                symfac = 1.0_dp
+            else
+                symfac = 2.0_dp
+            end if
+            A_t = orbitals(:, :, bands(a))*orbitals(:, :, bands(b))
             kmin = abs(l_i - l_j)
             kmax = l_i + l_j
-
             do k = kmin, kmax
-                if (mod(l_i + l_j + k, 2) /= 0) cycle  ! parity
-
+                if (mod(l_i + l_j + k, 2) /= 0) cycle
                 threej = wigner3j_000(l_i, k, l_j)
                 if (abs(threej) < 1.0e-30_dp) cycle
-
-                angfac = real((2*l_i+1)*(2*l_j+1), dp) * (threej*threej)
-
-                call radial_slater_integral_k(xe, xq, wtq, A_t, k, r, wJ, Avals, rpk, rpn, Rk)
-
-                ! No extra 1/2 or occupancy weights here (closed-shell spatial set)
-                E_x = E_x - angfac * Rk
+                angfac = real((2*l_i + 1)*(2*l_j + 1), dp)*(threej*threej)
+                call radial_slater_integral_k(A_t, k, ord_global, rS, wJS, &
+                    Avals, AS, rpk, rpn, prefix, suffix, terms, Rk)
+                nterm = nterm + 1
+                ex_terms(nterm) = -symfac*angfac*Rk
             end do
         end do
     end do
-
-    deallocate(bands, nlist, llist, A_t, r, wJ, Avals, rpk, rpn)
+    if (nterm == 0) then
+        E_x = 0.0_dp
+    else
+        E_x = repro_sum(ex_terms(1:nterm))
+    end if
 end subroutine compute_exact_hf_exchange_all_l
 
 
-subroutine radial_slater_integral_k(xe, xq, wtq, A, k, r, wJ, Avals, rpk, rpn, Rk)
-    ! Compute R_k = ∬ A(r) A(r') r_<^k / r_>^{k+1} dr dr'
-    ! Numerically robust:
-    !  - global argsort of all (r, wJ, A) points across elements
-    !  - Kahan compensated summation for prefix/suffix and final accumulation
-    !  - strict < and > split, plus single diagonal add-back: Σ wJ^2 A^2 / r
-    !
-    ! Inputs:
-    !   xe(:)      element nodes
-    !   xq(:,:)    quadrature radii (Nq, Ne)
-    !   wtq(:)     parent quadrature weights (length Nq)
-    !   A(:,:)     pair radial product P_i P_j = u_i * u_j on (Nq, Ne)
-    !   k          multipole order (integer >= 0)
-    !
-    ! Work arrays (intent(inout) as per original signature, reused internally):
-    !   r(:), wJ(:), Avals(:), rpk(:), rpn(:) must have length Nq*Ne in caller
-    !
-    ! Output:
-    !   Rk         Slater-type radial integral
-    !
-    integer,  intent(in)    :: k
-    real(dp), intent(in)    :: xe(:), xq(:,:), wtq(:), A(:,:)
-    real(dp), intent(inout) :: r(:), wJ(:), Avals(:), rpk(:), rpn(:)
-    real(dp), intent(out)   :: Rk
-
+subroutine radial_slater_integral_k(A, k, ord_global, rS, wJS, Avals, AS, &
+        rpk, rpn, prefix, suffix, terms, Rk)
+    ! R_k = double integral A(r) A(r') (r_<**k / r_>**(k+1)) dr dr'.
+    ! rS, wJS, and ord_global are sorted once by the caller.
+    ! Prefix and suffix are ordered scans. The pair sum plus the diagonal
+    ! is reduced with repro_sum.
+    integer, intent(in) :: k
+    real(dp), intent(in) :: A(:,:)
+    integer, intent(in) :: ord_global(:)
+    real(dp), intent(in) :: rS(:), wJS(:)
+    real(dp), intent(out) :: Avals(:), AS(:), rpk(:), rpn(:)
+    real(dp), intent(out) :: prefix(:), suffix(:), terms(:)
+    real(dp), intent(out) :: Rk
     integer :: Nq, Ne, M, e, q, m_idx, ofs
-    integer, allocatable :: ord_global(:)
-    real(dp), allocatable :: rS(:), wJS(:), AS(:), rpkS(:), rpnS(:)
-    real(dp), allocatable :: prefix(:), suffix(:)
-    real(dp) :: he, rr, wq, tinyr
     real(dp) :: s, c, y, t, self_pk, self_pn
-    real(dp) :: Rk_acc, Rk_c, diag_acc, diag_c
 
-    Nq   = size(xq,1)
-    Ne   = size(xq,2)
-    M    = Nq*Ne
-    tinyr = 1.0e-24_dp
-
-    ! 1) Flatten all element quadrature samples into (r, wJ, Avals)
+    Nq = size(A, 1)
+    Ne = size(A, 2)
+    M = Nq*Ne
     ofs = 0
     do e = 1, Ne
-        he = 0.5_dp * (xe(e+1) - xe(e))
         do q = 1, Nq
-            ofs        = ofs + 1
-            rr         = max(xq(q,e), tinyr)
-            wq         = wtq(q) * he
-            r(ofs)     = rr
-            wJ(ofs)    = wq
-            Avals(ofs) = A(q,e)
+            ofs = ofs + 1
+            Avals(ofs) = A(q, e)
         end do
     end do
-
-    ! 2) Global argsort by ascending r
-    allocate(ord_global(M))
-    call argsort_ascending_global(r, ord_global)
-
-    allocate(rS(M), wJS(M), AS(M), rpkS(M), rpnS(M), prefix(M), suffix(M))
-
     do m_idx = 1, M
-        rS(m_idx)   = r(   ord_global(m_idx))
-        wJS(m_idx)  = wJ(  ord_global(m_idx))
-        AS(m_idx)   = Avals(ord_global(m_idx))
+        AS(m_idx) = Avals(ord_global(m_idx))
+        rpk(m_idx) = rS(m_idx)**k
+        rpn(m_idx) = rS(m_idx)**(-k - 1)
     end do
 
-    ! 3) Precompute r^k and r^(-k-1)
+    s = 0.0_dp
+    c = 0.0_dp
     do m_idx = 1, M
-        rpkS(m_idx) = rS(m_idx)**k
-        rpnS(m_idx) = rS(m_idx)**(-k-1)
-    end do
-
-    ! 4) Kahan-compensated prefix: prefix(m) = Σ_{t<=m} AS(t)*rpkS(t)*wJS(t)
-    s = 0.0_dp; c = 0.0_dp
-    do m_idx = 1, M
-        y = AS(m_idx)*rpkS(m_idx)*wJS(m_idx) - c
+        y = AS(m_idx)*rpk(m_idx)*wJS(m_idx) - c
         t = s + y
         c = (t - s) - y
         s = t
         prefix(m_idx) = s
     end do
 
-    ! 5) Kahan-compensated suffix: suffix(m) = Σ_{t>=m} AS(t)*rpnS(t)*wJS(t)
-    s = 0.0_dp; c = 0.0_dp
+    s = 0.0_dp
+    c = 0.0_dp
     do m_idx = M, 1, -1
-        y = AS(m_idx)*rpnS(m_idx)*wJS(m_idx) - c
+        y = AS(m_idx)*rpn(m_idx)*wJS(m_idx) - c
         t = s + y
         c = (t - s) - y
         s = t
         suffix(m_idx) = s
     end do
 
-    ! 6) Assemble Rk with strict < and > split (exclude diagonal once), Kahan-accumulated
-    Rk_acc = 0.0_dp
-    Rk_c   = 0.0_dp
     do m_idx = 1, M
-        self_pk = AS(m_idx)*rpkS(m_idx)*wJS(m_idx)
-        self_pn = AS(m_idx)*rpnS(m_idx)*wJS(m_idx)
-        ! sum over t < m: use prefix(m_idx) - self_pk
-        ! sum over t > m: use suffix(m_idx) - self_pn
-        y = wJS(m_idx)*AS(m_idx) * ( rpnS(m_idx) * (prefix(m_idx) - self_pk) + rpkS(m_idx) * (suffix(m_idx) - self_pn) )
-        y = y - Rk_c
-        t = Rk_acc + y
-        Rk_c   = (t - Rk_acc) - y
-        Rk_acc = t
+        self_pk = AS(m_idx)*rpk(m_idx)*wJS(m_idx)
+        self_pn = AS(m_idx)*rpn(m_idx)*wJS(m_idx)
+        terms(m_idx) = wJS(m_idx)*AS(m_idx)*( &
+            rpn(m_idx)*(prefix(m_idx) - self_pk) + &
+            rpk(m_idx)*(suffix(m_idx) - self_pn))
+        terms(M + m_idx) = (wJS(m_idx)*wJS(m_idx))*(AS(m_idx)*AS(m_idx))/rS(m_idx)
     end do
-
-    ! 7) Add diagonal exactly once: Σ wJ^2 A^2 / r
-    diag_acc = 0.0_dp
-    diag_c   = 0.0_dp
-    do m_idx = 1, M
-        y = (wJS(m_idx)*wJS(m_idx)) * (AS(m_idx)*AS(m_idx)) / rS(m_idx) - diag_c
-        t = diag_acc + y
-        diag_c   = (t - diag_acc) - y
-        diag_acc = t
-    end do
-
-    Rk = Rk_acc + diag_acc
-
-    deallocate(ord_global, rS, wJS, AS, rpkS, rpnS, prefix, suffix)
+    Rk = repro_sum(terms(1:2*M))
 end subroutine radial_slater_integral_k
 
 
 subroutine argsort_ascending_global(v, idx)
-    ! Global argsort by ascending v(:)
+    ! Insertion sort. One pass when the quadrature radii are already ordered.
     real(dp), intent(in)  :: v(:)
     integer, intent(out)  :: idx(:)
-    integer :: n, i, j, imin, tmp
+    integer :: n, i, j, key
 
     n = size(v)
     do i = 1, n
         idx(i) = i
     end do
-    ! Simple selection sort is fine for typical M (<= a few thousand)
-    do i = 1, n-1
-        imin = i
-        do j = i+1, n
-            if (v(idx(j)) < v(idx(imin))) imin = j
+    do i = 2, n
+        key = idx(i)
+        j = i - 1
+        do
+            if (j < 1) exit
+            if (v(idx(j)) <= v(key)) exit
+            idx(j + 1) = idx(j)
+            j = j - 1
         end do
-        if (imin /= i) then
-            tmp     = idx(i)
-            idx(i)  = idx(imin)
-            idx(imin) = tmp
-        end if
+        idx(j + 1) = key
     end do
 end subroutine argsort_ascending_global
-
-
-subroutine argsort_ascending(v, idx)
-    real(dp), intent(in) :: v(:)
-    integer, intent(out) :: idx(:)
-    integer :: i, j, n, imin, tmp
-    n = size(v)
-    do i = 1, n
-        idx(i) = i
-    end do
-    do i = 1, n-1
-        imin = i
-        do j = i+1, n
-            if (v(idx(j)) < v(idx(imin))) imin = j
-        end do
-        if (imin /= i) then
-            tmp = idx(i); idx(i) = idx(imin); idx(imin) = tmp
-        end if
-    end do
-end subroutine argsort_ascending
 
 
 pure real(dp) function wigner3j_000(l1, l2, l3) result(val)

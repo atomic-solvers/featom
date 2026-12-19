@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/featom-logo-dark.svg">
+    <img alt="featom" src="images/featom-logo-light.svg" width="440" height="112"/>
+  </picture>
+</p>
+
 # featom: Finite Element Solvers for Atomic Structure Calculations
 
 This library implements accurate and efficient radial Schrödinger and Dirac
@@ -30,107 +37,101 @@ The accuracy is on par with [dftatom](https://github.com/certik/dftatom/) and
 uses significantly less computationally expensive routines.
 
 ## Compilation
-<!-- TODO: Make bindings and document with Sphinx -->
-This program is packaged with `fpm`, the [Fortran package manager](https://fpm.fortran-lang.org/).
 
-``` bash
-# All of these can be passed the --profile=release flag
-fpm build
-fpm test
-fpm run --profile=release conv -- 0 0 5
-```
+The library builds with [fpm](https://fpm.fortran-lang.org/) or Meson.
+`with_tests` and `with_app` are off unless requested.
+Meson's default build type is debug; pass `--buildtype=release` for production runs.
+fpm's default profile is debug; pass `--profile=release` the same way.
 
-Where the parameters to `conv` are:
+`conv` takes three integers:
 
 ```fortran
-! <study_type> can be,
+! <study_type>
 !       0: error as p is varied
 !       1: error as rmax is varied
 !       2: error as Ne is varied
 !
-! <equation> can be,
+! <equation>
 !       0: Schroedinger
 !       1: Dirac
 !
 ! For <study_type>
-!       0, 1: 3rd parameter = Ne (Number of elements)
-!       2   : 3rd parameter = p  (Polynomial order)
+!       0, 1: 3rd parameter = Ne (number of elements)
+!       2   : 3rd parameter = p  (polynomial order)
 ```
 
-### Setting up
+### Dependencies
 
-We can use an `anaconda` helper like `micromamba` (installation instructions [are here](https://mamba.readthedocs.io/en/latest/installation.html).
-
-We can now set up the tools needed. We support both `fpm` and `meson` as build systems.
-
-``` bash
-# Global
-micromamba install fpm meson  -c conda-forge
-# Project Local
-micromamba create -p ./tmp fpm meson -c conda-forge
-micromamba activate ./tmp
-# Optionally: blas lapack openmp gfortran
-# Best obtained with a package manager
-# Alternative
-micromamba create -f environment.yml # creates fe
+```bash
+micromamba create -f environment.yml
 micromamba activate fe
 ```
 
-#### Using `fpm`
+That environment provides gfortran, OpenBLAS, LAPACKE, fpm, Meson, Ninja, rustc, Doxygen, and Graphviz.
+rustc is required to build rgsafemath.
 
-``` bash
-fpm build
-fpm run --profile=release conv -- 0 0 5
+### Meson
+
+pkg-config is checked first for `rgsafemath`, `rgsafemath_f90`, and `gaussjacobiquad`, at the versions required in `meson.build`.
+If `rgsafemath` or `rgsafemath_f90` is missing, Meson builds `subprojects/rgsafemath.wrap`. If `gaussjacobiquad` is missing, it builds `subprojects/gaussjacobiquad.wrap`.
+
+```bash
+meson setup bbdir --buildtype=release -Dwith_tests=true -Dwith_app=true
+meson compile -C bbdir
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 meson test -C bbdir
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ./bbdir/app/conv 0 0 5
 ```
 
-#### Using `meson`
+`meson test` sets one OpenBLAS thread per process. The same variables are needed when a test binary is run by hand, because the pthread OpenBLAS build otherwise starts one thread per core.
 
-``` bash
-# release mode is the default
-meson setup bbdir -Dwith_app=true
-./bbdir/app/conv 0 0 5
+### fpm
+
+fpm fetches GaussJacobiQuad from the git tag in `fpm.toml`.
+rgsafemath is not an fpm dependency. `fpm.toml` lists `rgsafemath` and `rgsafemath_ffi` as external modules and links `rgsafemath_f90`, `rgsafemath`, `lapack`, `blas`, `pthread`, `dl`, and `m`.
+Build rgsafemath with the wrap's Meson options (`-Dbuild_tests=false -Dbuild_fortran=true -Dwith_highway=disabled -Dwith_par=false -Dwerror=false`), then point fpm at that module file and the two archives.
+`-fcoarray=single` is required: GaussJacobiQuad is a single-image coarray library.
+
+```bash
+fpm build --profile=release \
+  --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" \
+  --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}"
+fpm test --profile=release \
+  --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" \
+  --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}"
+fpm run --profile=release \
+  --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" \
+  --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}" \
+  conv -- 0 0 5
 ```
+
+`RG_MOD_DIR` contains `rgsafemath.mod`. `RG_F90_DIR` contains `librgsafemath_f90.a`. `RG_LIB_DIR` contains `librgsafemath.a`.
 
 ## Testing
 
-Tests can be run by:
-```
-fpm test
-# Or, changing to debug
-meson setup bbdir -Dwith_tests=true --buildtype=debug
-meson test -C bbdir
-1/8 CoulombSchroed         OK              0.05s
-2/8 DftSchroedFast         OK              0.06s
-3/8 HarmonicSchroed        OK              0.11s
-4/8 DftSchroed             OK              0.12s
-5/8 HarmonicDirac          OK              0.47s
-6/8 CoulombDirac           OK              0.49s
-7/8 DftDiracFast           OK              1.95s
-8/8 DftDirac               OK              6.45s
+Eleven tests. The Meson name and the executable:
 
-Ok:                 8   
-Expected Fail:      0   
-Fail:               0   
-Unexpected Pass:    0   
-Skipped:            0   
-Timeout:            0   
+```text
+CoulombDirac           testCoulombDirac
+CoulombSchroed         testCoulombSchroed
+DftDirac               testDftDirac
+DftSchroed             testDftSchroed
+HarmonicSchroed        testHarmonicSchroed
+HarmonicDirac          testHarmonicDirac
+DftDiracFast           testDftDiracFast
+DftSchroedFast         testDftSchroedFast
+DftSchroedCation       testDftSchroedCation
+HFSchroedFast          testHFSchroedFast
+HighOrderQuadrature    testHighOrderQuadrature
 ```
 
-Individual test binaries can also be executed, e.g.:
-
-``` bash
-meson compile -C bbdir
-./bbdir/testDftDirac
-```
+`fpm test` runs the same programs. One Meson binary is `./bbdir/testDftDirac`.
 
 ## Documentation
 
-The API documentation is generated by [doxygen](https://www.doxygen.nl/index.html) with the [doxyYoda](https://github.com/HaoZeke/doxyYoda) theme.
+The API documentation is [Doxygen](https://www.doxygen.nl/index.html) with [doxyYoda](https://github.com/HaoZeke/doxyYoda) v0.3.1.
 
-To build a local copy and serve it consider:
-
-``` bash
-bash scrpits/mkdoxydoc.sh
+```bash
+bash scripts/mkdoxydoc.sh
 ```
 
 
