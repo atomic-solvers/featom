@@ -12,16 +12,24 @@ on:
 
 jobs:
   build_and_test:
-    name: Build with ${{ matrix.build_system }}
+    name: Build with ${{ matrix.job_name }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        build_system: [fpm, meson]
+        include:
+          - build_system: fpm
+            job_name: fpm
+          - build_system: meson
+            buildtype: debug
+            job_name: meson debug
+          - build_system: meson
+            buildtype: release
+            job_name: meson release
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install system dependencies
         run: |
@@ -31,7 +39,13 @@ jobs:
             libomp-dev \
             libopenblas-dev \
             liblapack-dev \
+            liblapacke-dev \
+            pkg-config \
+            ninja-build \
             meson
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Install fpm
         if: matrix.build_system == 'fpm'
@@ -39,29 +53,63 @@ jobs:
         with:
           fpm-version: 'v0.9.0'
 
-      - name: Build and Test (Debug) with fpm
+      - name: Build rgsafemath v0.8.0 for fpm
         if: matrix.build_system == 'fpm'
         run: |
-          fpm build
-          fpm test
-          fpm run gpd_coulomb_schroed_nelements
+          set -euo pipefail
+          RG_SRC="${RUNNER_TEMP}/rgsafemath"
+          git clone --depth 1 --branch v0.8.0 \
+            https://github.com/OmniPotentRPC/rgsafemath.git "${RG_SRC}"
+          meson setup "${RG_SRC}/builddir" "${RG_SRC}" \
+            --buildtype=release \
+            -Dbuild_tests=false \
+            -Dbuild_fortran=true \
+            -Dwith_highway=disabled \
+            -Dwith_par=false \
+            -Dwerror=false
+          meson compile -C "${RG_SRC}/builddir"
+          RG_MOD_DIR="$(find "${RG_SRC}/builddir" -name 'rgsafemath.mod' -printf '%h\n' -quit)"
+          RG_F90_DIR="$(find "${RG_SRC}/builddir" -name 'librgsafemath_f90.a' -printf '%h\n' -quit)"
+          RG_LIB_DIR="$(find "${RG_SRC}/builddir" -name 'librgsafemath.a' -printf '%h\n' -quit)"
+          test -n "${RG_MOD_DIR}"
+          test -n "${RG_F90_DIR}"
+          test -n "${RG_LIB_DIR}"
+          echo "RG_MOD_DIR=${RG_MOD_DIR}" >> "${GITHUB_ENV}"
+          echo "RG_F90_DIR=${RG_F90_DIR}" >> "${GITHUB_ENV}"
+          echo "RG_LIB_DIR=${RG_LIB_DIR}" >> "${GITHUB_ENV}"
+          echo "LIBRARY_PATH=${RG_F90_DIR}:${RG_LIB_DIR}" >> "${GITHUB_ENV}"
+
+      - name: Build and Test (Debug) with fpm
+        if: matrix.build_system == 'fpm'
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -euo pipefail
+          fpm build --flag "-I${RG_MOD_DIR} -fcoarray=single" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}"
+          fpm test --flag "-I${RG_MOD_DIR} -fcoarray=single" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}"
+          fpm run --flag "-I${RG_MOD_DIR} -fcoarray=single" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}" gpd_coulomb_schroed_nelements
 
       - name: Build and Test (Release) with fpm
         if: matrix.build_system == 'fpm'
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
         run: |
-          fpm test --profile=release
-          fpm run --profile=release gpd_coulomb_schroed_nelements
+          set -euo pipefail
+          fpm test --profile=release --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}"
+          fpm run --profile=release --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}" gpd_coulomb_schroed_nelements
 
       - name: Configure and Build with meson
         if: matrix.build_system == 'meson'
         run: |
-          meson setup builddir -Dwith_tests=True -Dwith_app=True
-          meson compile -C builddir
+          OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 meson setup builddir --buildtype=${{ matrix.buildtype }} -Dwith_tests=True -Dwith_app=True
+          OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 meson compile -C builddir
 
       - name: Test with meson
         if: matrix.build_system == 'meson'
-        run: meson test -C builddir
+        run: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 meson test -C builddir
 
       - name: Run convergence app with meson
-        if: matrix.build_system == 'meson'
-        run: ./builddir/app/gpd_coulomb_schroed_nelements
+        if: matrix.build_system == 'meson' && matrix.buildtype == 'release'
+        run: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ./builddir/app/gpd_coulomb_schroed_nelements

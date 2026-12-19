@@ -23,17 +23,6 @@ _srcs = [
   'xc.f90',
 ]
 
-# Dependencies
-gauss_jacobilib = library('gjp_gw',
-                 ['gjp_gw_single.f90'],
-                 dependencies: _deps,
-                 cpp_args: _args,
-                 link_with: _linkto,
-                 include_directories: _incdirs,
-                 install: true)
-
-_linkto += [gauss_jacobilib]
-
 # Create library
 featomlib = library('featom',
                  _srcs,

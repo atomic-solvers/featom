@@ -1,5 +1,5 @@
-project('featom', 'fortran',
-        version:'0.1.0',
+project('featom', 'fortran', 'c',
+        version: '0.2.0',
        default_options: ['wrap_mode=default',
                          'warning_level=3'])
 
@@ -10,6 +10,10 @@ _linkto = [] # All the sub-libraries
 _incdirs = [] # All the includes
 
 fc = meson.get_compiler('fortran')
+# radial_slater_integral_k is an inlined Kahan product (a*b*d - c).
+# gfortran -O3 contracts that to vfmsub unless this flag is off.
+_fp_contract = fc.get_supported_arguments(['-ffp-contract=off'])
+add_project_arguments(_fp_contract, language: 'fortran')
 
 # Platform detection
 host_system = host_machine.system()
@@ -26,11 +30,47 @@ endif
 # --------------------- Dependencies
 mkldep = dependency('mkl-dynamic-lp64-seq', required: false)
 if not mkldep.found()
+    blas = dependency('blas', required: false)
     lapack = dependency('lapack', required: true)
     _deps += [lapack]
+    if blas.found()
+        _deps += [blas]
+    endif
 else
     _deps += [mkldep]
 endif
+
+# rgsafemath >= 0.8.0 and GaussJacobiQuad >= 0.5.1. A system install wins.
+# Otherwise the wraps in subprojects/ are built with these options.
+# required: false does not promote the wrap, so the subproject() call is
+# what applies default_options.
+_rg_dep = dependency('rgsafemath', version: '>=0.8.0', required: false)
+_rg_f90_dep = dependency('rgsafemath_f90', version: '>=0.8.0', required: false)
+if not _rg_dep.found() or not _rg_f90_dep.found()
+    _rg_sp = subproject('rgsafemath',
+        default_options: ['build_tests=false',
+                          'build_fortran=true',
+                          'with_highway=disabled',
+                          'with_par=false',
+                          'werror=false'],
+        required: true)
+    _rg_dep = _rg_sp.get_variable('rgsafemath_dep')
+    _rg_f90_dep = _rg_sp.get_variable('rgsafemath_f90_dep')
+endif
+if not _rg_dep.version().version_compare('>=0.8.0')
+    error('rgsafemath >= 0.8.0 required, got ' + _rg_dep.version())
+endif
+_gjp_dep = dependency('gaussjacobiquad', version: '>=0.5.1', required: false)
+if not _gjp_dep.found()
+    _gjp_sp = subproject('gaussjacobiquad',
+        default_options: ['fcoarray=single'],
+        required: true)
+    _gjp_dep = _gjp_sp.get_variable('gaussjacobiquad_dep')
+endif
+if not _gjp_dep.version().version_compare('>=0.5.1')
+    error('gaussjacobiquad >= 0.5.1 required, got ' + _gjp_dep.version())
+endif
+_deps += [_rg_dep, _rg_f90_dep, _gjp_dep]
 
 # --------------------- Library
 subdir('src') # defines featom_dep
@@ -55,6 +95,7 @@ test_array = [#
   ['DftSchroedFast', 'testDftSchroedFast', 'test_dft_schroed_fast.f90'],
   ['DftSchroedCation', 'testDftSchroedCation', 'test_dft_schroed_cation.f90'],
   ['HFSchroedFast', 'testHFSchroedFast', 'test_hf_schroed.f90'],
+  ['HighOrderQuadrature', 'testHighOrderQuadrature', 'test_high_order_quadrature.f90'],
              ]
 # meson test runs these concurrently. CI links the pthread OpenBLAS
 # (libopenblas-dev), which starts one thread per core in every process,
