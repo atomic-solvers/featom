@@ -189,8 +189,10 @@ integer, parameter :: mixing_scheme_linear = 1, mixing_scheme_pulay = 3
 integer :: mixing_scheme
 integer, allocatable :: no(:), lo(:), so(:), focc_idx(:,:)
 real(dp), allocatable :: fo_idx(:), fo(:)
-real(dp) :: T_s, E_ee, E_en, EE_xc
+real(dp) :: T_s, E_ee, E_en, EE_xc, prev_scf_err, cur_scf_err
 integer :: nband, scf_max_iter, iter
+real(dp), allocatable :: prev_eng(:)
+logical :: refine_active
 
 Nq = size(xiq)
 Ne = size(xe) - 1
@@ -290,7 +292,10 @@ scf_L2_eps = 1e-4_dp
 scf_eig_eps = eps
 
 allocate(tmp(Nq*Ne))
-allocate(energies(nband))
+allocate(energies(nband), prev_eng(nband))
+prev_eng = 1.0e12_dp
+prev_scf_err = 1.0e12_dp
+refine_active = .false.
 xq2 = xq
 call get_quad_pts(xe(:2), xiq_gj(:, -1), xq2(:, 1:1))
 Vin = reshape(thomas_fermi_potential(reshape(xq2, [Nq*Ne]), Z), [Nq, Ne]) + Z/xq2
@@ -371,7 +376,8 @@ contains
                 H0_11(:, :, kappa), H0_22(:, :, kappa), H)
         end if
         call solve_dirac_irange_factored(H, S11(:, :, kappa), L11(:, :, kappa), &
-            d_scale(:, kappa), 1, eimax_k(kappa), lam, D)
+            d_scale(:, kappa), 1, eimax_k(kappa), lam, D, &
+            refine_iters=merge(2, 0, refine_active))
         do i = 1, eimax_k(kappa)
             if (focc(i, kappa) < tiny(1._dp)) cycle
 
@@ -396,6 +402,20 @@ contains
         end do
     end do
     if (.not. (size(eng) == idx)) error stop 'Size mismatch in energy array'
+    cur_scf_err = maxval(abs(eng - prev_eng))
+    if (.not. refine_active .and. iter >= 2) then
+        if (eps < 1.0e-6_dp) then
+            if (cur_scf_err < max(1.0e-6_dp, 100.0_dp*eps) &
+                    .or. (cur_scf_err < 1.0e-5_dp .and. cur_scf_err > prev_scf_err) &
+                    .or. iter >= 18) then
+                refine_active = .true.
+            end if
+        else if (iter >= 25) then
+            refine_active = .true.
+        end if
+    end if
+    prev_scf_err = cur_scf_err
+    prev_eng = eng
     energies = eng
 
     ! Element 1 of the density lives on the kappa = -1 Gauss-Jacobi grid.

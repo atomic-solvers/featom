@@ -378,20 +378,18 @@ integer :: k
 real(dp) :: s, ak, bk, ck
 
 A_mat = 0.0_dp
-do k = 0, m_in - 1
-    if (k == 0) then
-        ak = 2.0_dp/(b + 2.0_dp)
-        bk = b/(b + 2.0_dp)
-        ck = 0.0_dp
-    else
-        s = 2.0_dp*real(k, dp) + b
-        ak = 2.0_dp*real(k + 1, dp)*(real(k + 1, dp) + b)/((s + 1.0_dp)*(s + 2.0_dp))
-        bk = (b*b)/(s*(s + 2.0_dp))
-        ck = 2.0_dp*real(k, dp)*(real(k, dp) + b)/(s*(s + 1.0_dp))
-    end if
+if (m_in >= 1) then
+    A_mat(2, 1) = 2.0_dp/(b + 2.0_dp)
+    A_mat(1, 1) = 1.0_dp + b/(b + 2.0_dp)
+end if
+do k = 1, m_in - 1
+    s = 2.0_dp*real(k, dp) + b
+    ak = 2.0_dp*real(k + 1, dp)*(real(k + 1, dp) + b)/((s + 1.0_dp)*(s + 2.0_dp))
+    bk = (b*b)/(s*(s + 2.0_dp))
+    ck = 2.0_dp*real(k, dp)*(real(k, dp) + b)/(s*(s + 1.0_dp))
     A_mat(k + 2, k + 1) = ak
     A_mat(k + 1, k + 1) = 1.0_dp + bk
-    if (k > 0) A_mat(k, k + 1) = ck
+    A_mat(k, k + 1) = ck
 end do
 end subroutine
 

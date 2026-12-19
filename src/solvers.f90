@@ -291,16 +291,19 @@ end do
 ! On the shifted squared Dirac operator, ||D A x|| / |lambda| ~ 10^5 sets a
 ! binary64 residual representation floor near 10^-11 (while the certified Weyl
 ! energy bound weyl_b / (2 c^2) is ~10^-12..10^-9 Ha). Target tol = 10^-10 so
-! converged pairs stop after one Newton sweep, and reject residuals > 10^-8.
+! converged pairs stop after one Newton sweep; callers that pass refine_iters=0
+! (such as early SCF iterations) keep the equilibrated DSYEVX eigenpairs directly.
 n_ref = 2
 if (present(refine_iters)) n_ref = refine_iters
-allocate(weyl_b(m), kato_b(m))
 lam(1:m) = w(1:m)
-call sym_gev_subset_refine_block2(H, S11, L11, d_scale, D(:, 1:m), lam(1:m), &
-    n_ref, 1.0e-10_dp, weyl_b, kato_b, max_rel_res, iters_used, ierr)
-if (ierr /= 0) error stop 'sym_gev_subset_refine_block2 failed'
-if (max_rel_res > 1.0e-8_dp) error stop &
-    'sym_gev_subset_refine_block2 did not meet residual tolerance'
+if (n_ref > 0) then
+    allocate(weyl_b(m), kato_b(m))
+    call sym_gev_subset_refine_block2(H, S11, L11, d_scale, D(:, 1:m), lam(1:m), &
+        n_ref, 1.0e-10_dp, weyl_b, kato_b, max_rel_res, iters_used, ierr)
+    if (ierr /= 0) error stop 'sym_gev_subset_refine_block2 failed'
+    if (max_rel_res > 1.0e-8_dp) error stop &
+        'sym_gev_subset_refine_block2 did not meet residual tolerance'
+end if
 end subroutine
 
 end module
