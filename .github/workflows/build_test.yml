@@ -78,6 +78,7 @@ jobs:
           echo "RG_F90_DIR=${RG_F90_DIR}" >> "${GITHUB_ENV}"
           echo "RG_LIB_DIR=${RG_LIB_DIR}" >> "${GITHUB_ENV}"
           echo "LIBRARY_PATH=${RG_F90_DIR}:${RG_LIB_DIR}" >> "${GITHUB_ENV}"
+          echo "LD_LIBRARY_PATH=${RG_LIB_DIR}:${LD_LIBRARY_PATH:-}" >> "${GITHUB_ENV}"
 
       - name: Build and Test (Debug) with fpm
         if: matrix.build_system == 'fpm'
@@ -86,9 +87,9 @@ jobs:
           OPENBLAS_NUM_THREADS: "1"
         run: |
           set -euo pipefail
-          fpm build --flag "-I${RG_MOD_DIR} -fcoarray=single" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}"
-          fpm test --flag "-I${RG_MOD_DIR} -fcoarray=single" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}"
-          fpm run --flag "-I${RG_MOD_DIR} -fcoarray=single" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}" gpd_coulomb_schroed_nelements
+          fpm build --flag "-I${RG_MOD_DIR} -fcoarray=single" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}"
+          fpm test --flag "-I${RG_MOD_DIR} -fcoarray=single" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}"
+          fpm run --flag "-I${RG_MOD_DIR} -fcoarray=single" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}" gpd_coulomb_schroed_nelements
 
       - name: Build and Test (Release) with fpm
         if: matrix.build_system == 'fpm'
@@ -97,8 +98,8 @@ jobs:
           OPENBLAS_NUM_THREADS: "1"
         run: |
           set -euo pipefail
-          fpm test --profile=release --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}"
-          fpm run --profile=release --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}" gpd_coulomb_schroed_nelements
+          fpm test --profile=release --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}"
+          fpm run --profile=release --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}" gpd_coulomb_schroed_nelements
 
       - name: Configure and Build with meson
         if: matrix.build_system == 'meson'

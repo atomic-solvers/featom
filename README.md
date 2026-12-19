@@ -94,13 +94,13 @@ Build rgsafemath with the wrap's Meson options (`-Dbuild_tests=false -Dbuild_for
 ```bash
 fpm build --profile=release \
   --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" \
-  --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}"
+  --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}"
 fpm test --profile=release \
   --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" \
-  --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}"
+  --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}"
 fpm run --profile=release \
   --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" \
-  --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR}" \
+  --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}" \
   conv -- 0 0 5
 ```
 
