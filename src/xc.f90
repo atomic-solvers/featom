@@ -16,8 +16,11 @@ contains
 
 !> @brief This function calculates the LDA potential over a grid
 !> @param[in] n Size of the charge density array
-!> @param[in] rho(n) Charge density
-!> @param[in] relat If T
+!> @param[in] rho Charge density array of length n
+!> @param[in] relat If .true., return RLDA; otherwise LDA
+!> @param[in] c Speed of light
+!> @param[out] exc Exchange-correlation energy density
+!> @param[out] Vxc Exchange-correlation potential
 subroutine xc_vwn3(n, rho, relat, c, exc, Vxc)
 integer, intent(in) :: n ! size of the charge density array
 real(dp), intent(in) :: rho(n) ! charge density
@@ -58,7 +61,7 @@ real(dp), parameter :: A = 0.0621814_dp
 
 real(dp) :: Q, rs, y, ec, ex, Vc, Vx, beta, mu, R, S
 
-if (abs(n) < tiny(1._dp)) then
+if (.not. (n > tiny(1.0_dp))) then
     exc = 0
     Vxc = 0
     return
@@ -78,9 +81,13 @@ Vx = 4*ex/3
 
 if (relat) then
     beta = -4 * pi * ex / (3 * c_light)
-    mu = sqrt(1 + beta**2)
-    R = 1 - 3 * ((beta * mu - log(beta + mu)) / (beta ** 2))**2 / 2
-    S = 3 * log(beta + mu) / (2 * beta * mu) - 1.0_dp/2
+    if (abs(beta) <= 1.0e-2_dp) then
+        call rlda_small_beta(beta, R, S)
+    else
+        mu = sqrt(1 + beta**2)
+        R = 1 - 3 * ((beta * mu - log(beta + mu)) / (beta ** 2))**2 / 2
+        S = 3 * log(beta + mu) / (2 * beta * mu) - 1.0_dp/2
+    end if
 
     ex = ex * R
     Vx = Vx * S
@@ -88,14 +95,12 @@ end if
 exc = ex + ec
 Vxc = Vx + Vc
 
-contains
-
-    real(dp) function get_Y(y, b, c)
-    real(dp), intent(in) :: y, b, c
-    get_Y = y**2 + b*y + c
-    end function
-
 end subroutine
+
+pure real(dp) function get_Y(y, b, c)
+real(dp), intent(in) :: y, b, c
+get_Y = y**2 + b*y + c
+end function
 
 elemental subroutine xc_vwn2(n, exc, Vxc)
 ! Same as xc_vwn, but an elemental procedure, and non-relativistic only
@@ -110,7 +115,7 @@ real(dp), parameter :: A = 0.0621814_dp
 
 real(dp) :: Q, rs, y, ec, ex, Vc, Vx
 
-if (abs(n) < tiny(1._dp)) then
+if (.not. (n > tiny(1.0_dp))) then
     exc = 0
     Vxc = 0
     return
@@ -130,13 +135,6 @@ Vx = 4*ex/3
 
 exc = ex + ec
 Vxc = Vx + Vc
-
-contains
-
-    real(dp) pure function get_Y(y, b, c)
-    real(dp), intent(in) :: y, b, c
-    get_Y = y**2 + b*y + c
-    end function
 
 end subroutine
 
@@ -160,7 +158,7 @@ real(dp), parameter :: C =  0.0020_dp
 real(dp), parameter :: D = -0.0116_dp
 real(dp) :: ex, ec, Vx, Vc, rs, sqrt_rs, log_rs
 
-if (abs(n) < tiny(1._dp)) then
+if (.not. (n > tiny(1.0_dp))) then
     exc = 0
     Vxc = 0
     return
@@ -199,6 +197,11 @@ real(dp), parameter :: C =  0.0020_dp
 real(dp), parameter :: D = -0.0116_dp
 real(dp) :: ex, ec, Vx, Vc, rs, sqrt_rs, log_rs
 
+if (.not. (n > tiny(1.0_dp))) then
+    Vxc = 0
+    return
+end if
+
 ex = -3/(4*pi) * (3*pi**2*n)**(1.0_dp/3)
 Vx = 4*ex/3
 
@@ -214,6 +217,22 @@ else
 end if
 
 Vxc = Vx + Vc
+end subroutine
+
+pure subroutine rlda_small_beta(beta, R, S)
+! MacDonald-Vosko factors for abs(beta) <= 1e-2.
+! Even series through beta**8. At beta = 1e-2 this matches real128 to 1 ulp.
+real(dp), intent(in) :: beta
+real(dp), intent(out) :: R, S
+real(dp) :: b2, b4, b6, b8
+b2 = beta*beta
+b4 = b2*b2
+b6 = b4*b2
+b8 = b4*b4
+R = 1.0_dp - (2.0_dp/3.0_dp)*b2 + (2.0_dp/5.0_dp)*b4 &
+    - (48.0_dp/175.0_dp)*b6 + (64.0_dp/315.0_dp)*b8
+S = 1.0_dp - b2 + (4.0_dp/5.0_dp)*b4 - (24.0_dp/35.0_dp)*b6 &
+    + (64.0_dp/105.0_dp)*b8
 end subroutine
 
 end module

@@ -1,23 +1,20 @@
 module schroed_glob
 
 use types, only: dp
-use mesh, only: meshexp
 use feutils, only: define_connect, get_quad_pts, get_parent_quad_pts_wts, &
-        get_parent_nodes, phih, dphih, c2fullc2, fe2quad_core, get_nodes, &
-        integrate, proj_fn, phih_array, dphih_array
-use linalg, only: eigh
-use fe, only: assemble_radial_H, assemble_radial_S, assemble_radial_H_setup, &
+        get_parent_nodes, c2fullc2, fe2quad_core, get_nodes, &
+        integrate, phih_array, dphih_array
+use fe, only: assemble_radial_S, assemble_radial_H_setup, &
         assemble_radial_H_complete
 use constants, only: pi
 use hartree_screening, only: assemble_poisson_A, hartree_potential3
 use xc, only: xc_vwn3
 use mixings, only: mixing_linear, mixing_pulay
-use states, only: get_atomic_states_nonrel_focc, get_atomic_states_rel_focc, &
-        nlsf2focc, get_atomic_states_rel, nlf2focc, get_atomic_states_nonrel
+use states, only: get_atomic_states_nonrel_focc, nlf2focc, get_atomic_states_nonrel
 use energies, only: thomas_fermi_potential
 use iso_c_binding, only: c_double, c_int
 use solvers, only: solve_eig_irange, solve_sym_setup
-use lapack, only: dsytrf, dsytrs
+use rgsafemath, only: repro_sum
 implicit none
 private
 public solve_schroed!, csolve_schroed, total_energy
@@ -47,8 +44,7 @@ integer, allocatable :: ib(:, :)       ! basis connectivity: ib(i,j) = index of
    ! associated basis fn.
 integer, allocatable :: in(:, :)
 real(dp), allocatable :: xq(:, :), fullc(:), uq(:,:), rho(:,:), Vee(:,:), &
-    Vxc(:,:), exc(:,:), Vin(:,:), Vout(:,:), xn(:), un(:), xq1(:,:), Am_p(:,:), &
-    bv_p(:), Hl(:,:,:)
+    Vxc(:,:), exc(:,:), Vin(:,:), Vout(:,:), xn(:), Am_p(:,:), Hl(:,:,:)
 integer, allocatable :: ipiv(:)
 real(dp), allocatable :: phihq(:,:)   ! parent basis at quadrature points
 real(dp), allocatable :: dphihq(:,:)  ! parent basis derivative at quadrature points
@@ -60,7 +56,6 @@ real(dp), allocatable :: dphihq_p(:,:)  ! parent basis derivative at quadrature 
 integer, allocatable :: in_p(:, :), ib_p(:, :)
 
 integer :: Ne, Nb, Nn, Nb_p, Nn_p, pp
-real(dp) :: rmin, rmax
 integer :: l, i, j, Lmax, al, eimin, eimax
 real(dp) :: c
 real(dp), allocatable :: focc(:,:), focc_idx_r(:,:), tmp(:)
@@ -77,8 +72,6 @@ integer :: nband, scf_max_iter, iter
 
 Nq = size(xiq)
 c = 137.0359895_dp
-rmin = 0
-rmax = 50
 Ne = size(xe)-1
 mixing_scheme = mixing_scheme_pulay
 
@@ -123,7 +116,7 @@ if ( .not. (Nn == maxval(in)) ) then
    error stop 'Wrong size for Nn'
 end if
 DOFs = Nb
-allocate(xq(Nq, Ne), xq1(Nq, 1), xn(Nn), un(Nn))
+allocate(xq(Nq, Ne), xn(Nn))
 call get_quad_pts(xe, xiq, xq)
 call get_nodes(xe, xin, xn)
 
@@ -177,7 +170,7 @@ do i = 1, size(S)
     S(i) = 1/sqrt(S(i))
 end do
 
-allocate(Am_p(Nb_p, Nb_p), bv_p(Nb_p), ipiv(Nb_p))
+allocate(Am_p(Nb_p, Nb_p), ipiv(Nb_p))
 Am_p = 0
 call assemble_poisson_A(xin_p, xe, ib_p, xiq, wtq, dphihq_p, Am_p)
 call solve_sym_setup(Am_p, ipiv)
@@ -193,14 +186,10 @@ do l = 0, Lmax
         if (focc(i,l) < tiny(1._dp)) cycle
         eimax = i
     end do
+    ! DSYEVX writes eigenpairs at the front of lam and D.
+    ! Request 1:eimax so index i is the i-th root. eimax < 1 is empty.
+    eirange(1, l) = 1
     eirange(2, l) = eimax
-
-    eimin = 1
-    do i = 1, size(focc,1)
-        if (focc(i,l) >= tiny(1._dp)) exit
-        eimin = i
-    end do
-    eirange(1, l) = eimin
 end do
 
 select case (mixing_scheme)
@@ -238,6 +227,7 @@ contains
 
         eimin = eirange(1, l)
         eimax = eirange(2, l)
+        if (eimax < eimin) cycle
 
         call solve_eig_irange(H, eimin, eimax, lam, D)
 
@@ -313,7 +303,7 @@ real(dp) :: rho(size(n,1), size(n,2))
 real(dp) :: E_c, E_band
 rho = -n
 
-E_band = sum(fo * ks_energies)
+E_band = repro_sum(fo*ks_energies)
 T_s = E_band + 4*pi * integrate(xe, wtq, V_in * rho * R**2)
 
 E_ee = -2*pi * integrate(xe, wtq, V_h * rho * R**2)
