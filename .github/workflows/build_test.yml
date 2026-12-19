@@ -109,7 +109,7 @@ jobs:
 
       - name: Test with meson
         if: matrix.build_system == 'meson'
-        run: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 meson test -C builddir
+        run: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 meson test -C builddir --print-errorlogs
 
       - name: Run convergence app with meson
         if: matrix.build_system == 'meson' && matrix.buildtype == 'release'

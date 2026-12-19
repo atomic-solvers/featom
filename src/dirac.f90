@@ -521,10 +521,10 @@ contains
     if (.not. (size(eng) == idx)) error stop 'Size mismatch in energy array'
     cur_scf_err = maxval(abs(eng - prev_eng))
     if (.not. refine_active) then
-        if (eps < 1.0e-6_dp) then
-            if (cur_scf_err < max(5.0e-8_dp, 50.0_dp*eps) &
+        if (eps <= 1.0e-6_dp) then
+            if (cur_scf_err < min(1.0e-6_dp, max(5.0e-8_dp, 50.0_dp*eps)) &
                     .or. (cur_scf_err < 1.0e-6_dp .and. cur_scf_err > prev_scf_err) &
-                    .or. iter >= 18) then
+                    .or. (eps < 1.0e-6_dp .and. iter >= 18)) then
                 refine_active = .true.
             end if
         end if

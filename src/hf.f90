@@ -7,7 +7,8 @@ use feutils, only: define_connect, get_quad_pts, get_parent_quad_pts_wts, &
 use fe,     only: assemble_radial_S, assemble_radial_H_setup_band, &
                    assemble_radial_H_V_band
 use constants, only: pi
-use hartree_screening, only: assemble_poisson_A_band, hartree_potential3_band
+use hartree_screening, only: assemble_poisson_A_band, hartree_potential3_band, &
+                   poisson_gj_cache_t, poisson_gj_setup, hartree_potential_gj_cached
 use mixings, only: mixing_anderson
 use states,  only: get_atomic_states_nonrel_focc, nlf2focc, get_atomic_states_nonrel
 use energies, only: thomas_fermi_potential
@@ -33,6 +34,8 @@ subroutine solve_hf_schroed(Z, p, xiq, wtq, xe, eps, energies, Etot, V, DOFs)
     integer, allocatable :: in(:, :), ib(:, :), in_p(:, :), ib_p(:, :)
     real(dp), allocatable :: xq(:, :), phihq(:,:), dphihq(:,:)
     real(dp), allocatable :: phihq_p(:,:), dphihq_p(:,:)
+    type(poisson_gj_cache_t) :: pcache
+    logical :: use_green_poisson
 
     integer :: n, Lmax, l, i, j, eimax, iter
     integer, allocatable :: no(:), lo(:), focc_idx(:,:)
@@ -75,18 +78,23 @@ subroutine solve_hf_schroed(Z, p, xiq, wtq, xe, eps, energies, Etot, V, DOFs)
     allocate(xq(Nq,Ne)); call get_quad_pts(xe, xiq, xq)
     allocate(xn(Nn));    call get_nodes(xe, xin, xn)
 
-    pp = 2*p
-    Nn_p = Ne*pp + 1
-    allocate(xin_p(pp+1));  call get_parent_nodes(2, pp, xin_p)
-    allocate(in_p(pp+1,Ne), ib_p(pp+1,Ne)); call define_connect(2, 1, Ne, pp, in_p, ib_p)
-    Nb_p = maxval(ib_p)
-    if (Nn_p /= maxval(in_p)) error stop 'Wrong size for Nn_p'
-    allocate(xn_p(Nn_p));   call get_nodes(xe, xin_p, xn_p)
-
     allocate(phihq(Nq,p+1), dphihq(Nq,p+1))
-    allocate(phihq_p(Nq,pp+1), dphihq_p(Nq,pp+1))
     call tabulate_phih_dphih(xin, xiq, phihq, dphihq)
-    call tabulate_phih_dphih(xin_p, xiq, phihq_p, dphihq_p)
+
+    use_green_poisson = (abs(xe(1)) <= tiny(1.0_dp))
+    if (use_green_poisson) then
+        call poisson_gj_setup(xe, xiq, wtq, xiq, wtq, -2.0_dp, pcache)
+    else
+        pp = 2*p
+        Nn_p = Ne*pp + 1
+        allocate(xin_p(pp+1));  call get_parent_nodes(2, pp, xin_p)
+        allocate(in_p(pp+1,Ne), ib_p(pp+1,Ne)); call define_connect(2, 1, Ne, pp, in_p, ib_p)
+        Nb_p = maxval(ib_p)
+        if (Nn_p /= maxval(in_p)) error stop 'Wrong size for Nn_p'
+        allocate(xn_p(Nn_p));   call get_nodes(xe, xin_p, xn_p)
+        allocate(phihq_p(Nq,pp+1), dphihq_p(Nq,pp+1))
+        call tabulate_phih_dphih(xin_p, xiq, phihq_p, dphihq_p)
+    end if
 
     n = Nb
     allocate(S(n), fullc(Nn))
@@ -114,9 +122,11 @@ subroutine solve_hf_schroed(Z, p, xiq, wtq, xe, eps, energies, Etot, V, DOFs)
         S(i) = 1.0_dp/sqrt(S(i))
     end do
 
-    allocate(AB_p(pp + 1, Nb_p))
-    call assemble_poisson_A_band(xin_p, xe, ib_p, xiq, wtq, dphihq_p, AB_p)
-    call solve_spd_band_setup(AB_p, pp)
+    if (.not. use_green_poisson) then
+        allocate(AB_p(pp + 1, Nb_p))
+        call assemble_poisson_A_band(xin_p, xe, ib_p, xiq, wtq, dphihq_p, AB_p)
+        call solve_spd_band_setup(AB_p, pp)
+    end if
 
     allocate(H_kin_b(p + 1, n), H_cent_b(p + 1, n), H_V_b(p + 1, n), H_b(p + 1, n))
     allocate(S_band(p + 1, n))
@@ -209,8 +219,12 @@ contains
         end do
         energies = eng
 
-        Vee = hartree_potential3_band(sum(fo), pp, xe, xin_p, in_p, ib_p, xiq, wtq, &
-            xq, phihq_p, AB_p, -4.0_dp*pi*rho)
+        if (use_green_poisson) then
+            Vee = hartree_potential_gj_cached(pcache, -4.0_dp*pi*rho)
+        else
+            Vee = hartree_potential3_band(sum(fo), pp, xe, xin_p, in_p, ib_p, xiq, wtq, &
+                xq, phihq_p, AB_p, -4.0_dp*pi*rho)
+        end if
 
         call slater_exchange_potential(-rho, Vx)
         Vout = Vee + Vx

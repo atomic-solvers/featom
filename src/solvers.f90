@@ -477,12 +477,14 @@ type(eig_band_cache_t), intent(inout), optional :: cache
 integer :: n, ldab, ldgb, k, step, reshift, info_fac, info_trs, info_rr, lrr
 integer :: neg_count
 integer, allocatable :: ipiv_loc(:)
-real(dp) :: tol_use, tol_accept, norm_ab, sigma, muk, ynrm, rel
-real(dp) :: res_prev, res_now, rel_now, aproj, denom, res_m, delta_in, gap_m
+real(dp) :: tol_use, tol_floor, tol_accept, norm_ab, sigma, muk, ynrm, rel
+real(dp) :: res_prev, res_now, rel_now, rel_best, rel_prev_b
+real(dp) :: aproj, denom, res_m, delta_in, gap_m
 real(dp) :: a_dummy(1), b_dummy(1), rr_query(1)
 logical :: need_dense, accept, col_ok, use_cache, inertia_ok
 real(dp), allocatable :: lam_old(:), mu(:), X_old(:, :), HX(:, :), rel_res(:)
 real(dp), allocatable :: Y(:, :), HY(:, :), yv(:), hyk(:), rk(:), delta(:)
+real(dp), allocatable :: y_best(:), hy_best(:)
 real(dp), allocatable :: GB_loc(:, :), H_sub(:, :), S_sub(:, :), lam_new(:)
 real(dp), allocatable :: X_new(:, :), rr_work(:)
 
@@ -492,9 +494,10 @@ if (m_req < 1 .or. m_req > n) error stop 'solve_eig_band_warm: m_req'
 if (size(lam) < m_req) error stop 'solve_eig_band_warm: lam'
 if (size(X, 1) /= n .or. size(X, 2) < m_req) &
     error stop 'solve_eig_band_warm: X'
-tol_use = 1.0e-11_dp
+tol_use = 1.0e-13_dp
 if (present(tol)) tol_use = tol
-tol_accept = max(10.0_dp*tol_use, 1.0e-9_dp)
+tol_floor = max(10.0_dp*tol_use, 1.0e-11_dp)
+tol_accept = max(100.0_dp*tol_use, 1.0e-9_dp)
 if (.not. has_guess .or. kd >= n - 1) then
     call solve_band_dense_fallback(AB, kd, n, m_req, lam, X)
     return
@@ -531,6 +534,7 @@ if (maxval(rel_res) > 0.1_dp) then
 end if
 
 allocate(Y(n, m_req), HY(n, m_req), yv(n), hyk(n), rk(n), delta(n))
+allocate(y_best(n), hy_best(n))
 if (.not. use_cache) allocate(GB_loc(ldgb, n), ipiv_loc(n))
 need_dense = .false.
 do k = 1, m_req
@@ -550,6 +554,9 @@ do k = 1, m_req
             muk = mu(k)
             rk = hyk - muk*yv
             res_prev = norm2(rk)
+            y_best = yv
+            hy_best = hyk
+            rel_best = rel_res(k)
             do step = 1, 6
                 delta = rk
                 call dgbtrs('N', n, kd, kd, 1, cache%GB(:, :, k), ldgb, &
@@ -570,14 +577,31 @@ do k = 1, m_req
                 res_now = norm2(rk)
                 denom = max(norm2(hyk), abs(muk), 1.0e-12_dp*norm_ab, 1.0_dp)
                 rel_now = res_now / denom
+                if (rel_now < rel_best) then
+                    y_best = yv
+                    hy_best = hyk
+                    rel_best = rel_now
+                end if
                 if (rel_now < tol_use) then
                     col_ok = .true.
                     exit
                 end if
-                if (step == 1 .and. res_now > 0.65_dp*res_prev) exit
-                if (step >= 2 .and. res_now > 0.85_dp*res_prev) exit
+                if ((step == 1 .and. res_now > 0.65_dp*res_prev) .or. &
+                        (step >= 2 .and. res_now > 0.85_dp*res_prev)) then
+                    if (rel_best < tol_floor) then
+                        yv = y_best
+                        hyk = hy_best
+                        col_ok = .true.
+                    end if
+                    exit
+                end if
                 res_prev = res_now
             end do
+            if (.not. col_ok .and. rel_best < tol_floor) then
+                yv = y_best
+                hyk = hy_best
+                col_ok = .true.
+            end if
             if (col_ok) then
                 Y(:, k) = yv
                 HY(:, k) = hyk
@@ -593,6 +617,7 @@ do k = 1, m_req
     do reshift = 1, 2
         if (reshift == 2) then
             if (rel_now < tol_use) exit
+            if (rel_now < tol_floor .and. rel_now < 0.25_dp*rel_res(k)) exit
             sigma = muk
         end if
         if (use_cache) then
@@ -622,6 +647,7 @@ do k = 1, m_req
             end if
         end if
 
+        rel_prev_b = rel_now
         do step = 1, 3
             if (use_cache) then
                 call dgbtrs('N', n, kd, kd, 1, cache%GB(:, :, k), ldgb, &
@@ -646,6 +672,9 @@ do k = 1, m_req
             denom = max(norm2(hyk), abs(muk), 1.0e-12_dp*norm_ab, 1.0_dp)
             rel_now = norm2(hyk - muk*yv) / denom
             if (rel_now < tol_use) exit
+            if (step >= 2 .and. rel_now < tol_floor &
+                    .and. rel_now > 0.85_dp*rel_prev_b) exit
+            rel_prev_b = rel_now
         end do
         if (need_dense .or. rel_now < tol_use) exit
     end do
@@ -854,8 +883,9 @@ logical, intent(out) :: converged
 type(dirac_band_cache_t), intent(inout), optional :: cache
 integer :: nb, n, k, i, kd, ldgb, step, info, lrr
 integer, allocatable :: ipiv_loc(:)
-logical :: use_cache, col_ok
-real(dp) :: tol_col, tol_res, rel, muk, rel_prev, rel_now, aproj, bnorm, inv, denom
+logical :: use_cache, col_ok, inertia_ok
+real(dp) :: tol_col, tol_floor, tol_res, rel, rel_m, muk, rel_prev, rel_now, rel_best
+real(dp) :: aproj, bnorm, inv, denom
 real(dp) :: a_dummy(1), b_dummy(1), rr_query(1)
 real(dp), allocatable :: lam_old(:), mu(:), D_old(:, :), HX(:, :), BX_old(:, :)
 real(dp), allocatable :: rel_res(:), Y(:, :), BY(:, :), HY(:, :)
@@ -863,6 +893,7 @@ real(dp), allocatable :: H_sub(:, :), B_sub(:, :), lam_new(:)
 real(dp), allocatable :: D_new(:, :), BX_new(:, :), rr_work(:)
 real(dp), allocatable :: S11_b_loc(:, :), GB_loc(:, :)
 real(dp), allocatable :: yv(:), byv(:), hyk(:), rk(:), z(:), delta(:)
+real(dp), allocatable :: y_best(:), by_best(:), hy_best(:)
 
 converged = .false.
 nb = size(S11, 1)
@@ -894,21 +925,30 @@ do k = 1, m_req
         call dirac_apply_b_band(S11_b_loc, p_band, D_old(:, k), BX_old(:, k))
     end if
     rel_res(k) = equil_rel_res(HX(:, k), BX_old(:, k), mu(k), d_scale)
-    if (refine_flag .and. rel_res(k) < 1.0e-7_dp) then
+    if (refine_flag .and. rel_res(k) < 1.0e-6_dp) then
         call dirac_band_hx(H, D_old(:, k), p_band, HX(:, k), mu(k))
         rel_res(k) = equil_rel_res(HX(:, k), BX_old(:, k), mu(k), d_scale)
     end if
 end do
-tol_col = merge(5.0e-10_dp, 1.0e-9_dp, refine_flag)
+tol_col = merge(1.0e-12_dp, 1.0e-11_dp, refine_flag)
+tol_floor = merge(5.0e-10_dp, 1.0e-9_dp, refine_flag)
 if (maxval(rel_res) < tol_col) then
-    lam(1:m_req) = mu
-    converged = .true.
+    call check_dirac_lowest_inertia(mu, rel_res(m_req), inertia_ok)
+    if (inertia_ok) then
+        lam(1:m_req) = mu
+        converged = .true.
+        return
+    end if
+end if
+if (maxval(rel_res) > 0.1_dp) then
+    if (use_cache) cache%has_fac = .false.
     return
 end if
 
 kd = 2*p_band + 1
 ldgb = 3*kd + 1
 allocate(yv(n), byv(n), hyk(n), rk(n), z(n), delta(n))
+allocate(y_best(n), by_best(n), hy_best(n))
 allocate(Y(n, m_req), BY(n, m_req), HY(n, m_req))
 if (.not. use_cache) allocate(GB_loc(ldgb, n), ipiv_loc(n))
 
@@ -929,6 +969,10 @@ do k = 1, m_req
             hyk = HX(:, k)
             muk = mu(k)
             rel_prev = rel_res(k)
+            y_best = yv
+            by_best = byv
+            hy_best = hyk
+            rel_best = rel_prev
             do step = 1, 6
                 rk = hyk - muk*byv
                 do i = 1, nb
@@ -958,25 +1002,45 @@ do k = 1, m_req
                 inv = 1.0_dp/sqrt(bnorm)
                 yv = inv*yv
                 byv = inv*byv
-                if (refine_flag .and. rel_prev < 1.0e-7_dp) then
+                if (refine_flag .and. rel_prev < 1.0e-6_dp) then
                     call dirac_band_hx(H, yv, p_band, hyk, muk)
                 else
                     call dirac_band_hx_fast(H, yv, p_band, hyk)
                     muk = dot_product(yv, hyk)
                 end if
                 rel_now = equil_rel_res(hyk, byv, muk, d_scale)
-                if (refine_flag .and. rel_prev >= 1.0e-7_dp .and. rel_now < 1.0e-7_dp) then
+                if (refine_flag .and. rel_prev >= 1.0e-6_dp .and. rel_now < 1.0e-6_dp) then
                     call dirac_band_hx(H, yv, p_band, hyk, muk)
                     rel_now = equil_rel_res(hyk, byv, muk, d_scale)
+                end if
+                if (rel_now < rel_best) then
+                    y_best = yv
+                    by_best = byv
+                    hy_best = hyk
+                    rel_best = rel_now
                 end if
                 if (rel_now < tol_col) then
                     col_ok = .true.
                     exit
                 end if
-                if (step == 1 .and. rel_now > 0.65_dp*rel_prev) exit
-                if (step >= 2 .and. rel_now > 0.85_dp*rel_prev) exit
+                if ((step == 1 .and. rel_now > 0.65_dp*rel_prev) .or. &
+                        (step >= 2 .and. rel_now > 0.85_dp*rel_prev)) then
+                    if (rel_best < tol_floor) then
+                        yv = y_best
+                        byv = by_best
+                        hyk = hy_best
+                        col_ok = .true.
+                    end if
+                    exit
+                end if
                 rel_prev = rel_now
             end do
+            if (.not. col_ok .and. rel_best < tol_floor) then
+                yv = y_best
+                byv = by_best
+                hyk = hy_best
+                col_ok = .true.
+            end if
             if (col_ok) then
                 Y(:, k) = yv
                 BY(:, k) = byv
@@ -1041,16 +1105,89 @@ else
 end if
 
 tol_res = merge(1.0e-9_dp, 1.0e-8_dp, refine_flag)
+rel_m = 0.0_dp
 do k = 1, m_req
     rel = equil_rel_res(HX(:, k), BX_new(:, k), lam_new(k), d_scale)
+    if (k == m_req) rel_m = rel
     if (.not. (rel < tol_res)) return
     if (.not. (abs(dot_product(D_new(:, k), BX_old(:, k))) > 0.5_dp)) return
     if (.not. (abs(lam_new(k) - lam_old(k)) &
             <= 0.50_dp*max(abs(lam_old(k)), 1.0_dp))) return
 end do
+call check_dirac_lowest_inertia(lam_new, rel_m, inertia_ok)
+if (.not. inertia_ok) then
+    if (use_cache) cache%has_fac = .false.
+    return
+end if
 lam(1:m_req) = lam_new
 D(:, 1:m_req) = D_new
 converged = .true.
+
+contains
+
+subroutine check_dirac_lowest_inertia(eigs, rel_top, ok_out)
+! Certify via Sylvester band LDL^T inertia of D*(H - sigma_chk*B)*D that
+! exactly m_req - 1 eigenvalues of (H, B) lie strictly below eigs(m_req) - delta,
+! proving no lower bound state was skipped.
+real(dp), intent(in) :: eigs(:), rel_top
+logical, intent(out) :: ok_out
+integer :: kd_in, j, ii, di, col_l, col_s, c_idx, r_idx, m_bw, neg_count
+real(dp) :: delta_in, gap_m, sigma_chk, ds, d_piv, inv_d, v_col, f_mul, piv_tol
+real(dp), allocatable :: Lmat(:, :), diag0(:)
+ok_out = .false.
+delta_in = max(1.0e-5_dp*max(abs(eigs(m_req)), 1.0_dp), &
+    1.0e4_dp*rel_top*max(abs(eigs(m_req)), 1.0_dp))
+if (m_req > 1) then
+    gap_m = eigs(m_req) - eigs(m_req - 1)
+    if (.not. (gap_m > 1.0e-5_dp)) return
+    delta_in = min(0.25_dp*gap_m, delta_in)
+end if
+if (.not. (delta_in > 1.0e-8_dp*max(abs(eigs(m_req)), 1.0_dp))) return
+sigma_chk = eigs(m_req) - delta_in
+kd_in = 2*p_band + 1
+allocate(Lmat(kd_in + 1, n), diag0(n))
+Lmat = 0.0_dp
+do j = 1, nb
+    col_l = 2*j - 1
+    col_s = 2*j
+    ds = d_scale(j)*d_scale(j)
+    Lmat(1, col_l) = ds*(H(j, j) - sigma_chk*S11(j, j))
+    Lmat(2, col_l) = ds*H(nb + j, j)
+    Lmat(1, col_s) = ds*(H(nb + j, nb + j) - sigma_chk*S11(j, j))
+    do ii = j + 1, min(nb, j + p_band)
+        di = ii - j
+        ds = d_scale(ii)*d_scale(j)
+        Lmat(1 + 2*di, col_l) = ds*(H(ii, j) - sigma_chk*S11(ii, j))
+        Lmat(1 + 2*di + 1, col_l) = ds*H(nb + ii, j)
+        Lmat(1 + 2*di - 1, col_s) = ds*H(ii, nb + j)
+        Lmat(1 + 2*di, col_s) = ds*(H(nb + ii, nb + j) - sigma_chk*S11(ii, j))
+    end do
+end do
+diag0 = abs(Lmat(1, :))
+neg_count = 0
+do j = 1, n
+    d_piv = Lmat(1, j)
+    piv_tol = 1.0e-12_dp*max(diag0(j), 1.0_dp)
+    if (.not. (abs(d_piv) > piv_tol) .or. .not. (abs(d_piv) < huge(1.0_dp))) return
+    if (d_piv < 0.0_dp) then
+        neg_count = neg_count + 1
+        if (neg_count >= m_req) return
+    end if
+    m_bw = min(kd_in, n - j)
+    if (m_bw == 0) cycle
+    inv_d = 1.0_dp/d_piv
+    do c_idx = 1, m_bw
+        v_col = Lmat(1 + c_idx, j)
+        if (abs(v_col) <= tiny(1.0_dp)) cycle
+        f_mul = v_col*inv_d
+        do r_idx = c_idx, m_bw
+            Lmat(1 + r_idx - c_idx, j + c_idx) = &
+                Lmat(1 + r_idx - c_idx, j + c_idx) - f_mul*Lmat(1 + r_idx, j)
+        end do
+    end do
+end do
+ok_out = (neg_count == m_req - 1)
+end subroutine
 end subroutine
 
 subroutine pack_sym_band(A, kd, AB)
@@ -1307,9 +1444,11 @@ subroutine dirac_shifted_rqi_band(H, S11, S11_b, d_scale, sigma, p_band, bx, &
         tol_stop, use_repro, GB, ipiv, y, by, hy, mu_out, rel_out, info, &
         w_out, sigma_out)
 ! Factor A_eq = D*(H - sigma*B)*D in interleaved band storage and apply up to
-! 3 shifted inverse-iteration steps, stopping early once residual < tol_stop.
+! 3 shifted inverse-iteration steps (with one optional RQI reshift if the first
+! shift stalls above tol_floor), stopping early once residual < tol_stop.
 ! use_repro accumulates Hx and the Rayleigh quotient in double-double.
-! Optional w_out receives the first B-normalized inverse-iteration vector.
+! Optional w_out and sigma_out receive the first B-normalized solve and shift
+! matching the final LU factor left in GB/ipiv.
 real(dp), intent(in) :: H(:, :), S11(:, :), S11_b(:, :), d_scale(:), sigma, bx(:)
 real(dp), intent(in) :: tol_stop
 logical, intent(in) :: use_repro
@@ -1319,9 +1458,9 @@ integer, intent(inout) :: ipiv(:)
 real(dp), intent(out) :: y(:), by(:), hy(:), mu_out, rel_out
 integer, intent(out) :: info
 real(dp), intent(out), optional :: w_out(:), sigma_out
-integer :: nb, n, kd, ldab, i, step
-real(dp) :: sigma_use, bnorm, inv
-real(dp), allocatable :: z(:)
+integer :: nb, n, kd, ldab, i, step, reshift
+real(dp) :: sigma_use, bnorm, inv, tol_floor, rel_prev, rel_best, mu_best
+real(dp), allocatable :: z(:), y_best(:), by_best(:), hy_best(:)
 nb = size(d_scale)
 n = 2*nb
 kd = 2*p_band + 1
@@ -1337,59 +1476,98 @@ by = 0.0_dp
 hy = 0.0_dp
 mu_out = sigma
 rel_out = huge(1.0_dp)
-allocate(z(n))
+rel_best = huge(1.0_dp)
+mu_best = sigma
+tol_floor = max(tol_stop, merge(5.0e-10_dp, 1.0e-9_dp, use_repro))
+allocate(z(n), y_best(n), by_best(n), hy_best(n))
+y_best = 0.0_dp
+by_best = 0.0_dp
+hy_best = 0.0_dp
+
 sigma_use = sigma
-call dirac_pack_gb(H, S11, d_scale, sigma_use, p_band, GB)
-call dgbtrf(n, n, kd, kd, GB, size(GB, 1), ipiv, info)
-if (info /= 0) then
-    sigma_use = sigma_use + 1.0e-7_dp*max(abs(sigma_use), 1.0_dp)
+do reshift = 1, 2
+    if (reshift == 2) then
+        if (rel_best < tol_floor) exit
+        if (.not. (abs(dot_product(y_best, bx)) > 0.5_dp)) exit
+        if (.not. (abs(mu_best - sigma) <= 0.5_dp*max(abs(sigma), 1.0_dp))) exit
+        sigma_use = mu_best
+    end if
     call dirac_pack_gb(H, S11, d_scale, sigma_use, p_band, GB)
     call dgbtrf(n, n, kd, kd, GB, size(GB, 1), ipiv, info)
-    if (info /= 0) return
-end if
-if (present(sigma_out)) sigma_out = sigma_use
-do i = 1, nb
-    z(2*i - 1) = d_scale(i)*bx(i)
-    z(2*i) = d_scale(i)*bx(nb + i)
-end do
-do step = 1, 3
-    call dgbtrs('N', n, kd, kd, 1, GB, size(GB, 1), ipiv, z, n, info)
-    if (info /= 0) return
-    do i = 1, nb
-        y(i) = d_scale(i)*z(2*i - 1)
-        y(nb + i) = d_scale(i)*z(2*i)
-    end do
-    call dirac_apply_b_band(S11_b, p_band, y, by)
-    if (use_repro) then
-        bnorm = dd_dot(y, by)
-    else
-        bnorm = dot_product(y, by)
+    if (info /= 0) then
+        sigma_use = sigma_use + 1.0e-7_dp*max(abs(sigma_use), 1.0_dp)
+        call dirac_pack_gb(H, S11, d_scale, sigma_use, p_band, GB)
+        call dgbtrf(n, n, kd, kd, GB, size(GB, 1), ipiv, info)
+        if (info /= 0) return
     end if
-    if (.not. (bnorm > 0.0_dp) .or. bnorm > huge(1.0_dp)) then
-        info = 1
-        return
-    end if
-    inv = 1.0_dp/sqrt(bnorm)
-    y = inv*y
-    by = inv*by
-    if (step == 1) then
-        if (present(w_out)) w_out = y
-    end if
-    if (use_repro) then
-        call dirac_band_hx(H, y, p_band, hy, mu_out)
-    else
-        call dirac_band_hx_fast(H, y, p_band, hy)
-        mu_out = dot_product(y, hy)
-    end if
-    rel_out = equil_rel_res(hy, by, mu_out, d_scale)
-    if (rel_out < tol_stop) exit
-    if (step < 3) then
+    if (present(sigma_out)) sigma_out = sigma_use
+    if (reshift == 1) then
         do i = 1, nb
-            z(2*i - 1) = d_scale(i)*by(i)
-            z(2*i) = d_scale(i)*by(nb + i)
+            z(2*i - 1) = d_scale(i)*bx(i)
+            z(2*i) = d_scale(i)*bx(nb + i)
+        end do
+    else
+        do i = 1, nb
+            z(2*i - 1) = d_scale(i)*by_best(i)
+            z(2*i) = d_scale(i)*by_best(nb + i)
         end do
     end if
+    rel_prev = rel_best
+    do step = 1, 3
+        call dgbtrs('N', n, kd, kd, 1, GB, size(GB, 1), ipiv, z, n, info)
+        if (info /= 0) return
+        do i = 1, nb
+            y(i) = d_scale(i)*z(2*i - 1)
+            y(nb + i) = d_scale(i)*z(2*i)
+        end do
+        call dirac_apply_b_band(S11_b, p_band, y, by)
+        if (use_repro) then
+            bnorm = dd_dot(y, by)
+        else
+            bnorm = dot_product(y, by)
+        end if
+        if (.not. (bnorm > 0.0_dp) .or. bnorm > huge(1.0_dp)) then
+            info = 1
+            return
+        end if
+        inv = 1.0_dp/sqrt(bnorm)
+        y = inv*y
+        by = inv*by
+        if (step == 1) then
+            if (present(w_out)) w_out = y
+        end if
+        if (use_repro) then
+            call dirac_band_hx(H, y, p_band, hy, mu_out)
+        else
+            call dirac_band_hx_fast(H, y, p_band, hy)
+            mu_out = dot_product(y, hy)
+        end if
+        rel_out = equil_rel_res(hy, by, mu_out, d_scale)
+        if (rel_out < rel_best) then
+            y_best = y
+            by_best = by
+            hy_best = hy
+            mu_best = mu_out
+            rel_best = rel_out
+        end if
+        if (rel_out < tol_stop) exit
+        if (step >= 2 .and. rel_out < tol_floor &
+                .and. rel_out > 0.85_dp*rel_prev) exit
+        rel_prev = rel_out
+        if (step < 3) then
+            do i = 1, nb
+                z(2*i - 1) = d_scale(i)*by(i)
+                z(2*i) = d_scale(i)*by(nb + i)
+            end do
+        end if
+    end do
+    if (rel_best < tol_floor) exit
 end do
+y = y_best
+by = by_best
+hy = hy_best
+mu_out = mu_best
+rel_out = rel_best
 info = 0
 end subroutine
 
