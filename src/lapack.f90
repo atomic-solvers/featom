@@ -131,6 +131,76 @@ interface
     REAL(dp)           ALPHA, BETA
     REAL(dp)           A( LDA, * ), B( LDB, * ), C( LDC, * )
     END SUBROUTINE
+
+    SUBROUTINE DSYMM( SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA, &
+                      C, LDC )
+    import :: dp
+    CHARACTER          SIDE, UPLO
+    INTEGER            LDA, LDB, LDC, M, N
+    REAL(dp)           ALPHA, BETA
+    REAL(dp)           A( LDA, * ), B( LDB, * ), C( LDC, * )
+    END SUBROUTINE
+
+    SUBROUTINE DSYMV( UPLO, N, ALPHA, A, LDA, X, INCX, BETA, Y, INCY )
+    import :: dp
+    CHARACTER          UPLO
+    INTEGER            INCX, INCY, LDA, N
+    REAL(dp)           ALPHA, BETA
+    REAL(dp)           A( LDA, * ), X( * ), Y( * )
+    END SUBROUTINE
+
+    SUBROUTINE DSBMV( UPLO, N, K, ALPHA, A, LDA, X, INCX, BETA, Y, INCY )
+    import :: dp
+    CHARACTER          UPLO
+    INTEGER            INCX, INCY, K, LDA, N
+    REAL(dp)           ALPHA, BETA
+    REAL(dp)           A( LDA, * ), X( * ), Y( * )
+    END SUBROUTINE
+
+    SUBROUTINE DPBTRF( UPLO, N, KD, AB, LDAB, INFO )
+    import :: dp
+    CHARACTER          UPLO
+    INTEGER            INFO, KD, LDAB, N
+    REAL(dp)           AB( LDAB, * )
+    END SUBROUTINE
+
+    SUBROUTINE DPBTRS( UPLO, N, KD, NRHS, AB, LDAB, B, LDB, INFO )
+    import :: dp
+    CHARACTER          UPLO
+    INTEGER            INFO, KD, LDAB, LDB, N, NRHS
+    REAL(dp)           AB( LDAB, * ), B( LDB, * )
+    END SUBROUTINE
+
+    SUBROUTINE DGBTRF( M, N, KL, KU, AB, LDAB, IPIV, INFO )
+    import :: dp
+    INTEGER            INFO, KL, KU, LDAB, M, N
+    INTEGER            IPIV( * )
+    REAL(dp)           AB( LDAB, * )
+    END SUBROUTINE
+
+    SUBROUTINE DGBTRS( TRANS, N, KL, KU, NRHS, AB, LDAB, IPIV, B, LDB, &
+                       INFO )
+    import :: dp
+    CHARACTER          TRANS
+    INTEGER            INFO, KL, KU, LDAB, LDB, N, NRHS
+    INTEGER            IPIV( * )
+    REAL(dp)           AB( LDAB, * ), B( LDB, * )
+    END SUBROUTINE
+
+    SUBROUTINE DSYEV( JOBZ, UPLO, N, A, LDA, W, WORK, LWORK, INFO )
+    import :: dp
+    CHARACTER          JOBZ, UPLO
+    INTEGER            INFO, LDA, LWORK, N
+    REAL(dp)           A( LDA, * ), W( * ), WORK( * )
+    END SUBROUTINE
+
+    SUBROUTINE DSYGV( ITYPE, JOBZ, UPLO, N, A, LDA, B, LDB, W, WORK, &
+                      LWORK, INFO )
+    import :: dp
+    CHARACTER          JOBZ, UPLO
+    INTEGER            INFO, ITYPE, LDA, LDB, LWORK, N
+    REAL(dp)           A( LDA, * ), B( LDB, * ), W( * ), WORK( * )
+    END SUBROUTINE
 end interface
 
 contains

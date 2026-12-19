@@ -3,9 +3,10 @@ module dirac
 use types, only: dp
 use feutils, only: define_connect, get_quad_pts, get_parent_nodes, &
     c2fullc2, fe2quad_core, fe2quad_gj_core, get_nodes, &
-    phih_array, dphih_array, proj_fn_setup, integrate2
+    tabulate_phih, tabulate_phih_dphih, proj_fn_setup, integrate2
 use GaussJacobiQuad, only: gauss_jacobi_rule
-use fe, only: assemble_radial_dirac_setup, assemble_radial_dirac_H_update
+use fe, only: dirac_geom_t, dirac_geom_setup, assemble_radial_dirac_setup_cached, &
+    assemble_radial_dirac_H_pair_cached
 use constants, only: pi, c => c_1986
 use hartree_screening, only: poisson_gj_cache_t, poisson_gj_setup, &
     hartree_potential_gj_cached
@@ -15,7 +16,8 @@ use states, only: get_atomic_states_rel_focc, nlsf2focc, get_atomic_states_rel
 use energies, only: thomas_fermi_potential
 use iso_c_binding, only: c_double, c_int
 use rgsafemath, only: repro_sum
-use solvers, only: dirac_overlap_factor, solve_dirac_irange_factored
+use solvers, only: dirac_overlap_factor, solve_dirac_irange_factored, &
+    dirac_band_cache_t, solve_dirac_band_warm
 implicit none
 private
 public solve_dirac, csolve_dirac, solve_dirac_eigenproblem
@@ -32,67 +34,57 @@ real(dp), intent(in) :: wtq(:), xin(:)
 real(dp), intent(in) :: xiq(:), focc(:,Lmin:), xq2(:,:)
 real(dp), intent(inout) :: xq1(:,:), fullc(:), uq(:,:), rho0(:,:), rho1(:,:)
 integer, intent(in) :: ib(:,:), in(:,:), focc_idx(:,Lmin:)
-real(dp), intent(inout) :: D(:,:), H(:,:), lam(:), eng(:)
+real(dp), intent(inout) :: D(:,:), lam(:), eng(:)
+real(dp), intent(inout), target :: H(:,:)
 real(dp), intent(out) :: V(:,:)
 integer, intent(out) :: idx
 real(dp), intent(in) :: E_dirac_shift
-integer :: kappa, i, al, p
+integer :: kappa, i, p, k_abs, Kmax, kap_rep, m_req, isign
+integer :: eimax_neg, eimax_pos
+logical :: have_leg, reuse_leg, has_neg, has_pos
+real(dp) :: leg_alpha, aj, ak, cent11, cent22
 real(dp) :: uq1(Nq)
-real(dp), allocatable :: phihq(:,:), dphihq(:,:)
-real(dp), allocatable :: phihq_gj(:,:,:), dphihq_gj(:,:,:)
-real(dp), allocatable :: xq_gj1(:,:), P_proj(:,:,:)
-real(dp), allocatable :: S11(:,:,:), L11(:,:,:), d_scale(:,:), H0_11(:,:,:), H0_22(:,:,:)
+type(dirac_geom_t), target :: geom, geom_leg
+type(dirac_geom_t), pointer :: geom_use
+real(dp), pointer :: H_cur(:, :)
+real(dp), allocatable, target :: H_pos(:, :)
+real(dp), allocatable :: phihq(:,:), dphihq(:,:), phihq_m1(:,:)
+real(dp), allocatable :: phihq1(:,:), dphihq1(:,:)
+real(dp), allocatable :: xq_gj1(:), P_proj(:,:)
+real(dp), allocatable :: S11(:,:), L11(:,:), d_scale(:)
+real(dp), allocatable :: S11_leg(:,:), L11_leg(:,:), d_leg(:)
+real(dp), allocatable :: K_kin_leg(:,:), K_cent_leg(:,:)
+real(dp), allocatable :: H0_11_neg(:,:), H0_22_neg(:,:)
 real(dp), allocatable :: xq_pow(:,:,:), xq2_pow1(:,:)
 integer, allocatable :: eimax_k(:)
 
 p = size(xin) - 1
-allocate(phihq(Nq, p+1), dphihq(Nq, p+1))
-allocate(phihq_gj(Nq, p+1, Lmin:Lmax), dphihq_gj(Nq, p+1, Lmin:Lmax))
-allocate(xq_gj1(Nq, Lmin:Lmax), P_proj(Nq, Nq, Lmin:Lmax))
-allocate(S11(Nb, Nb, Lmin:Lmax), L11(Nb, Nb, Lmin:Lmax), d_scale(Nb, Lmin:Lmax))
-allocate(H0_11(Nb, Nb, Lmin:Lmax), H0_22(Nb, Nb, Lmin:Lmax))
+Kmax = max(abs(Lmin), abs(Lmax))
+allocate(phihq(Nq, p + 1), dphihq(Nq, p + 1), phihq_m1(Nq, p + 1))
+allocate(phihq1(Nq, p + 1), dphihq1(Nq, p + 1))
+allocate(xq_gj1(Nq), P_proj(Nq, Nq))
+allocate(S11(Nb, Nb), L11(Nb, Nb), d_scale(Nb))
+allocate(S11_leg(Nb, Nb), L11_leg(Nb, Nb), d_leg(Nb))
+allocate(K_kin_leg(Nb, Nb), K_cent_leg(Nb, Nb))
+allocate(H0_11_neg(Nb, Nb), H0_22_neg(Nb, Nb))
+allocate(H_pos(size(H, 1), size(H, 2)))
 allocate(xq_pow(Nq, size(xq, 2), Lmin:Lmax), xq2_pow1(Nq, Lmin:Lmax))
 allocate(eimax_k(Lmin:Lmax))
+have_leg = .false.
+leg_alpha = 0.0_dp
+H_cur => H
+geom_use => geom
 
-do al = 1, p+1
-    call phih_array(xin, al, xiq, phihq(:, al))
-    call dphih_array(xin, al, xiq, dphihq(:, al))
-end do
+call tabulate_phih_dphih(xin, xiq, phihq, dphihq)
+if (-1 >= Lmin .and. -1 <= Lmax .and. alpha_j(-1) > -1.0_dp) then
+    call tabulate_phih(xin, xiq_gj(:, -1), phihq_m1)
+else
+    phihq_m1 = phihq
+end if
 
 eimax_k = 0
 do kappa = Lmin, Lmax
     if (kappa == 0) cycle
-    if (alpha_j(kappa) > -1.0_dp) then
-        do al = 1, p+1
-            call phih_array(xin, al, xiq_gj(:, kappa), phihq_gj(:, al, kappa))
-            call dphih_array(xin, al, xiq_gj(:, kappa), dphihq_gj(:, al, kappa))
-        end do
-        xq_gj1(:, kappa) = (xe(2) - xe(1))/2*xiq_gj(:, kappa) + (xe(2) + xe(1))/2
-        xq1(:, 1) = xq_gj1(:, kappa)
-        if (kappa == -1) then
-            P_proj(:, :, kappa) = 0.0_dp
-            do i = 1, Nq
-                P_proj(i, i, kappa) = 1.0_dp
-            end do
-        else
-            call proj_fn_setup(Nq - 1, xe(:2), xiq_gj(:, -1), wtq_gj(:, -1), &
-                xiq_gj(:, kappa), P_proj(:, :, kappa))
-        end if
-        call assemble_radial_dirac_setup(kappa, xin, xe, ib, xiq, wtq, &
-            xiq_gj(:, kappa), wtq_gj(:, kappa), phihq, dphihq, &
-            phihq_gj(:, :, kappa), dphihq_gj(:, :, kappa), &
-            alpha(kappa), alpha_j(kappa), c, S11(:, :, kappa), &
-            H0_11(:, :, kappa), H0_22(:, :, kappa))
-    else
-        phihq_gj(:, :, kappa) = phihq
-        dphihq_gj(:, :, kappa) = dphihq
-        xq_gj1(:, kappa) = xq(:, 1)
-        call assemble_radial_dirac_setup(kappa, xin, xe, ib, xiq, wtq, &
-            xiq, wtq, phihq, dphihq, phihq, dphihq, &
-            alpha(kappa), alpha_j(kappa), c, S11(:, :, kappa), &
-            H0_11(:, :, kappa), H0_22(:, :, kappa))
-    end if
-    call dirac_overlap_factor(S11(:, :, kappa), L11(:, :, kappa), d_scale(:, kappa))
     do i = 1, size(focc, 1)
         if (focc(i, kappa) > tiny(1._dp)) eimax_k(kappa) = i
     end do
@@ -102,52 +94,118 @@ end do
 
 V = Vin - Z/xq - E_dirac_shift
 idx = 0
-do kappa = Lmin, Lmax
-    if (kappa == 0) cycle
-    if (eimax_k(kappa) == 0) cycle
-    if (alpha_j(kappa) > -1.0_dp) then
-        if (kappa == -1) then
-            V(:, 1) = Vin(:, 1) - Z/xq_gj1(:, kappa) - E_dirac_shift
+xq1(:, 1) = xq(:, 1)
+do k_abs = 1, Kmax
+    has_neg = -k_abs >= Lmin .and. -k_abs <= Lmax
+    has_pos = k_abs >= Lmin .and. k_abs <= Lmax
+    eimax_neg = 0
+    eimax_pos = 0
+    if (has_neg) eimax_neg = eimax_k(-k_abs)
+    if (has_pos) eimax_pos = eimax_k(k_abs)
+    if (eimax_neg <= 0 .and. eimax_pos <= 0) cycle
+    if (has_neg) then
+        kap_rep = -k_abs
+    else
+        kap_rep = k_abs
+    end if
+    aj = alpha_j(kap_rep)
+    ak = alpha(kap_rep)
+    reuse_leg = aj <= -1.0_dp .and. have_leg .and. abs(ak - leg_alpha) <= 1.0e-15_dp
+    if (reuse_leg) then
+        S11 = S11_leg
+        L11 = L11_leg
+        d_scale = d_leg
+        ! kappa = -k_abs. Same centrifugal split as assemble_radial_dirac_setup_cached.
+        cent11 = c*c*((-k_abs)*(-k_abs + 1) - leg_alpha*(leg_alpha - 1.0_dp))
+        cent22 = c*c*((-k_abs)*(-k_abs - 1) - leg_alpha*(leg_alpha - 1.0_dp))
+        H0_11_neg = K_kin_leg + cent11*K_cent_leg
+        H0_22_neg = K_kin_leg + cent22*K_cent_leg
+        geom_use => geom_leg
+    else
+        if (aj > -1.0_dp) then
+            call tabulate_phih_dphih(xin, xiq_gj(:, kap_rep), phihq1, dphihq1)
+            xq_gj1 = (xe(2) - xe(1))/2*xiq_gj(:, kap_rep) + (xe(2) + xe(1))/2
+            xq1(:, 1) = xq_gj1
+            if (k_abs /= 1) then
+                call proj_fn_setup(Nq - 1, xe(:2), xiq_gj(:, -1), wtq_gj(:, -1), &
+                    xiq_gj(:, kap_rep), P_proj)
+            end if
+            call dirac_geom_setup(xin, xe, xiq, wtq, xiq_gj(:, kap_rep), &
+                wtq_gj(:, kap_rep), phihq, dphihq, phihq1, dphihq1, ak, aj, geom)
         else
-            V(:, 1) = matmul(P_proj(:, :, kappa), Vin(:, 1)) &
-                - Z/xq_gj1(:, kappa) - E_dirac_shift
+            xq1(:, 1) = xq(:, 1)
+            call dirac_geom_setup(xin, xe, xiq, wtq, xiq, wtq, phihq, dphihq, &
+                phihq, dphihq, ak, aj, geom)
+        end if
+        if (aj <= -1.0_dp) then
+            call assemble_radial_dirac_setup_cached(k_abs, ib, geom, c, S11, &
+                H0_11_neg, H0_22_neg, K_kin_leg, K_cent_leg)
+        else
+            call assemble_radial_dirac_setup_cached(k_abs, ib, geom, c, S11, &
+                H0_11_neg, H0_22_neg)
+        end if
+        call dirac_overlap_factor(S11, L11, d_scale)
+        if (aj <= -1.0_dp) then
+            geom_leg = geom
+            S11_leg = S11
+            L11_leg = L11
+            d_leg = d_scale
+            have_leg = .true.
+            leg_alpha = ak
+            geom_use => geom_leg
+        else
+            geom_use => geom
+        end if
+    end if
+    if (aj > -1.0_dp) then
+        if (k_abs == 1) then
+            V(:, 1) = Vin(:, 1) - Z/xq_gj1 - E_dirac_shift
+        else
+            V(:, 1) = matmul(P_proj, Vin(:, 1)) - Z/xq_gj1 - E_dirac_shift
         end if
         V(:, 2:) = Vin(:, 2:) - Z/xq(:, 2:) - E_dirac_shift
-        call assemble_radial_dirac_H_update(V, kappa, xin, xe, ib, xiq, wtq, &
-            xiq_gj(:, kappa), wtq_gj(:, kappa), phihq, dphihq, &
-            phihq_gj(:, :, kappa), dphihq_gj(:, :, kappa), &
-            alpha(kappa), alpha_j(kappa), c, &
-            H0_11(:, :, kappa), H0_22(:, :, kappa), H)
     else
         V = Vin - Z/xq - E_dirac_shift
-        call assemble_radial_dirac_H_update(V, kappa, xin, xe, ib, xiq, wtq, &
-            xiq, wtq, phihq, dphihq, phihq, dphihq, &
-            alpha(kappa), alpha_j(kappa), c, &
-            H0_11(:, :, kappa), H0_22(:, :, kappa), H)
     end if
-    call solve_dirac_irange_factored(H, S11(:, :, kappa), L11(:, :, kappa), &
-        d_scale(:, kappa), 1, eimax_k(kappa), lam, D)
-    do i = 1, eimax_k(kappa)
-        if (focc(i, kappa) < tiny(1._dp)) cycle
+    call assemble_radial_dirac_H_pair_cached(V, k_abs, ib, geom_use, c, &
+        H0_11_neg, H0_22_neg, eimax_neg > 0, H, eimax_pos > 0, H_pos)
+    do isign = 1, 2
+        if (isign == 1) then
+            kappa = -k_abs
+            m_req = eimax_neg
+            if (m_req <= 0) cycle
+            H_cur => H
+        else
+            kappa = k_abs
+            m_req = eimax_pos
+            if (m_req <= 0) cycle
+            H_cur => H_pos
+        end if
+        call solve_dirac_irange_factored(H_cur, S11, L11, d_scale, 1, m_req, &
+            lam, D, refine_iters=2, kd_band=p)
+        do i = 1, m_req
+            if (focc(i, kappa) < tiny(1._dp)) cycle
 
-        call c2fullc2(in, ib, D(:Nb, i), fullc)
-        call fe2quad_core(xe, xin, in, fullc, phihq, uq)
-        rho0 = rho0 - focc(i, kappa)*uq**2*xq_pow(:, :, kappa)
-        call fe2quad_gj_core(xe(:2), xin, in(:, 1:1), fullc, phihq, &
-            phihq_gj(:, :, -1), uq(:, :1))
-        uq1 = uq(:, 1)
-        rho1(:, 1) = rho1(:, 1) - focc(i, kappa)*uq1**2*xq2_pow1(:, kappa)
+            call c2fullc2(in, ib, D(:Nb, i), fullc)
+            call fe2quad_core(xe, xin, in, fullc, phihq, uq)
+            rho0 = rho0 - focc(i, kappa)*uq**2*xq_pow(:, :, kappa)
+            call fe2quad_gj_core(xe(:2), xin, in(:, 1:1), fullc, phihq, &
+                phihq_m1, uq(:, :1))
+            uq1 = uq(:, 1)
+            rho1(:, 1) = rho1(:, 1) - focc(i, kappa)*uq1**2*xq2_pow1(:, kappa)
 
-        call c2fullc2(in, ib, D(Nb + 1:, i), fullc)
-        call fe2quad_core(xe, xin, in, fullc, phihq, uq)
-        rho0 = rho0 - focc(i, kappa)*uq**2*xq_pow(:, :, kappa)
-        call fe2quad_gj_core(xe(:2), xin, in(:, 1:1), fullc, phihq, &
-            phihq_gj(:, :, -1), uq(:, :1))
-        uq1 = uq(:, 1)
-        rho1(:, 1) = rho1(:, 1) - focc(i, kappa)*uq1**2*xq2_pow1(:, kappa)
+            call c2fullc2(in, ib, D(Nb + 1:, i), fullc)
+            call fe2quad_core(xe, xin, in, fullc, phihq, uq)
+            rho0 = rho0 - focc(i, kappa)*uq**2*xq_pow(:, :, kappa)
+            call fe2quad_gj_core(xe(:2), xin, in(:, 1:1), fullc, phihq, &
+                phihq_m1, uq(:, :1))
+            uq1 = uq(:, 1)
+            rho1(:, 1) = rho1(:, 1) - focc(i, kappa)*uq1**2*xq2_pow1(:, kappa)
 
-        idx = idx + 1
-        eng(focc_idx(i, kappa)) = lam(i)/(sqrt(c**4 + lam(i)) + c**2) + E_dirac_shift
+            idx = idx + 1
+            eng(focc_idx(i, kappa)) = lam(i)/(sqrt(c**4 + lam(i)) + c**2) &
+                + E_dirac_shift
+        end do
     end do
 end do
 end subroutine
@@ -165,7 +223,11 @@ real(dp), intent(out) :: V(:,:)       ! SCF potential
 integer, intent(out) :: DOFs
 
 integer :: n, Nq
-real(dp), allocatable :: H(:,:), D(:,:), lam(:)
+real(dp), allocatable :: D(:,:), lam(:)
+real(dp), allocatable, target :: H_neg(:,:), H_pos(:,:)
+real(dp), allocatable :: D_prev(:,:,:), lam_prev(:,:)
+logical, allocatable :: has_prev(:)
+type(dirac_band_cache_t), allocatable :: dirac_cache(:)
 real(dp), allocatable :: xiq_gj(:,:)      ! quadrature points first element
 real(dp), allocatable :: wtq_gj(:,:)      ! quadrature weights first element
 real(dp), allocatable :: xin(:)       ! parent basis nodes
@@ -173,16 +235,19 @@ integer, allocatable :: ib(:, :)
 integer, allocatable :: in(:, :)
 real(dp), allocatable :: xq(:, :), fullc(:), uq(:,:), rho(:,:), Vee(:,:), &
     Vxc(:,:), exc(:,:), Vin(:,:), Vout(:,:), xn(:), xq2(:,:), rho0(:,:), rho1(:,:)
-real(dp), allocatable :: phihq(:,:), dphihq(:,:)
-real(dp), allocatable :: phihq_gj(:,:,:), dphihq_gj(:,:,:)
+real(dp), allocatable :: phihq(:,:), dphihq(:,:), phihq_m1(:,:)
+real(dp), allocatable :: phihq1(:,:), dphihq1(:,:)
+type(dirac_geom_t), allocatable :: geom(:)
 real(dp), allocatable :: xq_gj1(:,:), P_proj(:,:,:)
-real(dp), allocatable :: S11(:,:,:), L11(:,:,:), d_scale(:,:), H0_11(:,:,:), H0_22(:,:,:)
+real(dp), allocatable :: S11(:,:,:), L11(:,:,:), d_scale(:,:)
+real(dp), allocatable :: H0_11_neg(:,:,:), H0_22_neg(:,:,:)
 real(dp), allocatable :: xq_pow(:,:,:), xq2_pow1(:,:)
 integer, allocatable :: eimax_k(:)
 type(poisson_gj_cache_t) :: pcache
 integer :: Ne, Nb, Nn
 real(dp), allocatable :: alpha_j(:), alpha(:)
-integer :: kappa, i, Lmin, Lmax, al
+integer :: kappa, i, Lmin, Lmax, Kmax, k_abs, kap_rep, max_m
+logical :: has_neg, has_pos
 real(dp), allocatable :: focc(:,:), focc_idx_r(:,:), tmp(:)
 real(dp) :: scf_alpha, scf_L2_eps, scf_eig_eps
 integer, parameter :: mixing_scheme_linear = 1, mixing_scheme_pulay = 3
@@ -237,53 +302,41 @@ allocate(xiq_gj(Nq, Lmin:Lmax), wtq_gj(Nq, Lmin:Lmax))
 do kappa = Lmin, Lmax
     if (kappa == 0) cycle
     if (alpha_j(kappa) > -1.0_dp) then
-        call gauss_jacobi_rule(Nq, 0.0_dp, alpha_j(kappa), &
-            xiq_gj(:, kappa), wtq_gj(:, kappa))
+        if (kappa > 0 .and. -kappa >= Lmin &
+                .and. abs(alpha_j(kappa) - alpha_j(-kappa)) <= 1.0e-15_dp) then
+            xiq_gj(:, kappa) = xiq_gj(:, -kappa)
+            wtq_gj(:, kappa) = wtq_gj(:, -kappa)
+        else
+            call gauss_jacobi_rule(Nq, 0.0_dp, alpha_j(kappa), &
+                xiq_gj(:, kappa), wtq_gj(:, kappa))
+        end if
     else
         xiq_gj(:, kappa) = xiq
         wtq_gj(:, kappa) = wtq
     end if
 end do
 
-allocate(phihq(Nq, p + 1), dphihq(Nq, p + 1))
-allocate(phihq_gj(Nq, p + 1, Lmin:Lmax), dphihq_gj(Nq, p + 1, Lmin:Lmax))
-allocate(xq_gj1(Nq, Lmin:Lmax), P_proj(Nq, Nq, Lmin:Lmax))
-do al = 1, p + 1
-    call phih_array(xin, al, xiq, phihq(:, al))
-    call dphih_array(xin, al, xiq, dphihq(:, al))
-end do
-do kappa = Lmin, Lmax
-    if (kappa == 0) cycle
-    if (alpha_j(kappa) > -1.0_dp) then
-        do al = 1, p + 1
-            call phih_array(xin, al, xiq_gj(:, kappa), phihq_gj(:, al, kappa))
-            call dphih_array(xin, al, xiq_gj(:, kappa), dphihq_gj(:, al, kappa))
-        end do
-        xq_gj1(:, kappa) = (xe(2) - xe(1))/2*xiq_gj(:, kappa) + (xe(2) + xe(1))/2
-        if (kappa == -1) then
-            P_proj(:, :, kappa) = 0.0_dp
-            do i = 1, Nq
-                P_proj(i, i, kappa) = 1.0_dp
-            end do
-        else
-            call proj_fn_setup(Nq - 1, xe(:2), xiq_gj(:, -1), wtq_gj(:, -1), &
-                xiq_gj(:, kappa), P_proj(:, :, kappa))
-        end if
-    else
-        phihq_gj(:, :, kappa) = phihq
-        dphihq_gj(:, :, kappa) = dphihq
-        xq_gj1(:, kappa) = xq(:, 1)
-    end if
-end do
+allocate(phihq(Nq, p + 1), dphihq(Nq, p + 1), phihq_m1(Nq, p + 1))
+call tabulate_phih_dphih(xin, xiq, phihq, dphihq)
+if (alpha_j(-1) > -1.0_dp) then
+    call tabulate_phih(xin, xiq_gj(:, -1), phihq_m1)
+else
+    phihq_m1 = phihq
+end if
 
 n = Nb*2
 DOFs = n
-allocate(H(n, n), D(n, n), lam(n), fullc(Nn), uq(Nq, Ne), rho(Nq, Ne))
+Kmax = max(abs(Lmin), abs(Lmax))
+allocate(D(n, n), lam(n), fullc(Nn), uq(Nq, Ne), rho(Nq, Ne))
+allocate(H_neg(n, n), H_pos(n, n))
 allocate(Vee(Nq, Ne), Vxc(Nq, Ne), exc(Nq, Ne), Vin(Nq, Ne), Vout(Nq, Ne))
 allocate(xq2(Nq, Ne), rho0(Nq, Ne), rho1(Nq, Ne))
-allocate(S11(Nb, Nb, Lmin:Lmax), L11(Nb, Nb, Lmin:Lmax), d_scale(Nb, Lmin:Lmax))
-allocate(H0_11(Nb, Nb, Lmin:Lmax), H0_22(Nb, Nb, Lmin:Lmax))
-allocate(xq_pow(Nq, Ne, Lmin:Lmax), xq2_pow1(Nq, Lmin:Lmax), eimax_k(Lmin:Lmax))
+allocate(geom(Kmax))
+allocate(S11(Nb, Nb, Kmax), L11(Nb, Nb, Kmax), d_scale(Nb, Kmax))
+allocate(H0_11_neg(Nb, Nb, Kmax), H0_22_neg(Nb, Nb, Kmax))
+allocate(P_proj(Nq, Nq, Kmax), xq_gj1(Nq, Kmax))
+allocate(xq_pow(Nq, Ne, Kmax), xq2_pow1(Nq, Kmax), eimax_k(Lmin:Lmax))
+allocate(phihq1(Nq, p + 1), dphihq1(Nq, p + 1))
 
 nband = count(focc > 0)
 scf_max_iter = 100
@@ -306,21 +359,53 @@ do kappa = Lmin, Lmax
     do i = 1, size(focc, 1)
         if (focc(i, kappa) > tiny(1._dp)) eimax_k(kappa) = i
     end do
-    xq_pow(:, :, kappa) = xq**alpha_j(kappa)
-    xq2_pow1(:, kappa) = xq2(:, 1)**alpha_j(kappa)
-    if (alpha_j(kappa) > -1.0_dp) then
-        call assemble_radial_dirac_setup(kappa, xin, xe, ib, xiq, wtq, &
-            xiq_gj(:, kappa), wtq_gj(:, kappa), phihq, dphihq, &
-            phihq_gj(:, :, kappa), dphihq_gj(:, :, kappa), &
-            alpha(kappa), alpha_j(kappa), c, S11(:, :, kappa), &
-            H0_11(:, :, kappa), H0_22(:, :, kappa))
+end do
+max_m = max(1, maxval(eimax_k))
+allocate(D_prev(n, max_m, Lmin:Lmax), lam_prev(max_m, Lmin:Lmax))
+allocate(has_prev(Lmin:Lmax), dirac_cache(Lmin:Lmax))
+D_prev = 0
+lam_prev = 0
+has_prev = .false.
+do k_abs = 1, Kmax
+    has_neg = -k_abs >= Lmin .and. -k_abs <= Lmax
+    has_pos = k_abs >= Lmin .and. k_abs <= Lmax
+    if (.not. (has_neg .or. has_pos)) cycle
+    if (has_neg) then
+        kap_rep = -k_abs
     else
-        call assemble_radial_dirac_setup(kappa, xin, xe, ib, xiq, wtq, &
-            xiq, wtq, phihq, dphihq, phihq, dphihq, &
-            alpha(kappa), alpha_j(kappa), c, S11(:, :, kappa), &
-            H0_11(:, :, kappa), H0_22(:, :, kappa))
+        kap_rep = k_abs
     end if
-    call dirac_overlap_factor(S11(:, :, kappa), L11(:, :, kappa), d_scale(:, kappa))
+    xq_pow(:, :, k_abs) = xq**alpha_j(kap_rep)
+    xq2_pow1(:, k_abs) = xq2(:, 1)**alpha_j(kap_rep)
+    if (alpha_j(kap_rep) > -1.0_dp) then
+        call tabulate_phih_dphih(xin, xiq_gj(:, kap_rep), phihq1, dphihq1)
+        xq_gj1(:, k_abs) = (xe(2) - xe(1))/2*xiq_gj(:, kap_rep) &
+            + (xe(2) + xe(1))/2
+        if (k_abs == 1) then
+            P_proj(:, :, k_abs) = 0.0_dp
+            do i = 1, Nq
+                P_proj(i, i, k_abs) = 1.0_dp
+            end do
+        else
+            call proj_fn_setup(Nq - 1, xe(:2), xiq_gj(:, -1), wtq_gj(:, -1), &
+                xiq_gj(:, kap_rep), P_proj(:, :, k_abs))
+        end if
+        call dirac_geom_setup(xin, xe, xiq, wtq, xiq_gj(:, kap_rep), &
+            wtq_gj(:, kap_rep), phihq, dphihq, phihq1, dphihq1, &
+            alpha(kap_rep), alpha_j(kap_rep), geom(k_abs))
+    else
+        xq_gj1(:, k_abs) = xq(:, 1)
+        P_proj(:, :, k_abs) = 0.0_dp
+        do i = 1, Nq
+            P_proj(i, i, k_abs) = 1.0_dp
+        end do
+        call dirac_geom_setup(xin, xe, xiq, wtq, xiq, wtq, phihq, dphihq, &
+            phihq, dphihq, alpha(kap_rep), alpha_j(kap_rep), geom(k_abs))
+    end if
+    call assemble_radial_dirac_setup_cached(k_abs, ib, geom(k_abs), c, &
+        S11(:, :, k_abs), H0_11_neg(:, :, k_abs), H0_22_neg(:, :, k_abs))
+    call dirac_overlap_factor(S11(:, :, k_abs), L11(:, :, k_abs), &
+        d_scale(:, k_abs))
 end do
 call poisson_gj_setup(xe, xiq, wtq, xiq_gj(:, -1), wtq_gj(:, -1), &
     alpha_j(-1), pcache)
@@ -343,8 +428,10 @@ contains
     ! Converge Vee+Vxc only (the other components are constant)
     real(dp), intent(in) :: x(:)
     real(dp), intent(out) :: y(:), eng(:)
-    integer :: idx
-    real(dp) :: uq1(Nq)
+    integer :: idx, k_abs, kappa, m_req, isign, eimax_neg, eimax_pos
+    logical :: has_neg, has_pos, ok
+    real(dp) :: uq1(Nq), aj
+    real(dp), pointer :: H_cur(:, :)
     iter = iter + 1
     print *, "SCF iteration:", iter
     Vin = reshape(x, shape(Vin))
@@ -353,65 +440,93 @@ contains
     rho0 = 0
     rho1 = 0
     V = Vin - Z/xq
-    do kappa = Lmin, Lmax
-        if (kappa == 0) cycle
-        if (eimax_k(kappa) == 0) cycle
-        if (alpha_j(kappa) > -1.0_dp) then
-            if (kappa == -1) then
-                V(:, 1) = Vin(:, 1) - Z/xq_gj1(:, kappa)
+    do k_abs = 1, Kmax
+        has_neg = -k_abs >= Lmin .and. -k_abs <= Lmax
+        has_pos = k_abs >= Lmin .and. k_abs <= Lmax
+        eimax_neg = 0
+        eimax_pos = 0
+        if (has_neg) eimax_neg = eimax_k(-k_abs)
+        if (has_pos) eimax_pos = eimax_k(k_abs)
+        if (eimax_neg <= 0 .and. eimax_pos <= 0) cycle
+        if (has_neg) then
+            aj = alpha_j(-k_abs)
+        else
+            aj = alpha_j(k_abs)
+        end if
+        if (aj > -1.0_dp) then
+            if (k_abs == 1) then
+                V(:, 1) = Vin(:, 1) - Z/xq_gj1(:, k_abs)
             else
-                V(:, 1) = matmul(P_proj(:, :, kappa), Vin(:, 1)) - Z/xq_gj1(:, kappa)
+                V(:, 1) = matmul(P_proj(:, :, k_abs), Vin(:, 1)) - Z/xq_gj1(:, k_abs)
             end if
             V(:, 2:) = Vin(:, 2:) - Z/xq(:, 2:)
-            call assemble_radial_dirac_H_update(V, kappa, xin, xe, ib, xiq, wtq, &
-                xiq_gj(:, kappa), wtq_gj(:, kappa), phihq, dphihq, &
-                phihq_gj(:, :, kappa), dphihq_gj(:, :, kappa), &
-                alpha(kappa), alpha_j(kappa), c, &
-                H0_11(:, :, kappa), H0_22(:, :, kappa), H)
         else
             V = Vin - Z/xq
-            call assemble_radial_dirac_H_update(V, kappa, xin, xe, ib, xiq, wtq, &
-                xiq, wtq, phihq, dphihq, phihq, dphihq, &
-                alpha(kappa), alpha_j(kappa), c, &
-                H0_11(:, :, kappa), H0_22(:, :, kappa), H)
         end if
-        call solve_dirac_irange_factored(H, S11(:, :, kappa), L11(:, :, kappa), &
-            d_scale(:, kappa), 1, eimax_k(kappa), lam, D, &
-            refine_iters=merge(2, 0, refine_active))
-        do i = 1, eimax_k(kappa)
-            if (focc(i, kappa) < tiny(1._dp)) cycle
+        call assemble_radial_dirac_H_pair_cached(V, k_abs, ib, geom(k_abs), c, &
+            H0_11_neg(:, :, k_abs), H0_22_neg(:, :, k_abs), &
+            eimax_neg > 0, H_neg, eimax_pos > 0, H_pos)
+        do isign = 1, 2
+            if (isign == 1) then
+                kappa = -k_abs
+                m_req = eimax_neg
+                if (m_req <= 0) cycle
+                H_cur => H_neg
+            else
+                kappa = k_abs
+                m_req = eimax_pos
+                if (m_req <= 0) cycle
+                H_cur => H_pos
+            end if
+            ok = .false.
+            if (has_prev(kappa) .and. iter >= 2) then
+                call solve_dirac_band_warm(H_cur, S11(:, :, k_abs), &
+                    d_scale(:, k_abs), p, m_req, lam_prev(:, kappa), &
+                    D_prev(:, :, kappa), refine_active, ok, &
+                    cache=dirac_cache(kappa))
+            end if
+            if (.not. ok) then
+                call solve_dirac_irange_factored(H_cur, S11(:, :, k_abs), &
+                    L11(:, :, k_abs), d_scale(:, k_abs), 1, m_req, lam, D, &
+                    refine_iters=merge(2, 0, refine_active), kd_band=p)
+                lam_prev(1:m_req, kappa) = lam(1:m_req)
+                D_prev(:, 1:m_req, kappa) = D(:, 1:m_req)
+                has_prev(kappa) = .true.
+            end if
+            do i = 1, m_req
+                if (focc(i, kappa) < tiny(1._dp)) cycle
 
-            call c2fullc2(in, ib, D(:Nb, i), fullc)
-            call fe2quad_core(xe, xin, in, fullc, phihq, uq)
-            rho0 = rho0 - focc(i, kappa)*uq**2*xq_pow(:, :, kappa)
-            call fe2quad_gj_core(xe(:2), xin, in(:, 1:1), fullc, phihq, &
-                phihq_gj(:, :, -1), uq(:, 1:1))
-            uq1 = uq(:, 1)
-            rho1(:, 1) = rho1(:, 1) - focc(i, kappa)*uq1**2*xq2_pow1(:, kappa)
+                call c2fullc2(in, ib, D_prev(:Nb, i, kappa), fullc)
+                call fe2quad_core(xe, xin, in, fullc, phihq, uq)
+                rho0 = rho0 - focc(i, kappa)*uq**2*xq_pow(:, :, k_abs)
+                call fe2quad_gj_core(xe(:2), xin, in(:, 1:1), fullc, phihq, &
+                    phihq_m1, uq(:, 1:1))
+                uq1 = uq(:, 1)
+                rho1(:, 1) = rho1(:, 1) - focc(i, kappa)*uq1**2*xq2_pow1(:, k_abs)
 
-            call c2fullc2(in, ib, D(Nb + 1:, i), fullc)
-            call fe2quad_core(xe, xin, in, fullc, phihq, uq)
-            rho0 = rho0 - focc(i, kappa)*uq**2*xq_pow(:, :, kappa)
-            call fe2quad_gj_core(xe(:2), xin, in(:, 1:1), fullc, phihq, &
-                phihq_gj(:, :, -1), uq(:, 1:1))
-            uq1 = uq(:, 1)
-            rho1(:, 1) = rho1(:, 1) - focc(i, kappa)*uq1**2*xq2_pow1(:, kappa)
+                call c2fullc2(in, ib, D_prev(Nb + 1:, i, kappa), fullc)
+                call fe2quad_core(xe, xin, in, fullc, phihq, uq)
+                rho0 = rho0 - focc(i, kappa)*uq**2*xq_pow(:, :, k_abs)
+                call fe2quad_gj_core(xe(:2), xin, in(:, 1:1), fullc, phihq, &
+                    phihq_m1, uq(:, 1:1))
+                uq1 = uq(:, 1)
+                rho1(:, 1) = rho1(:, 1) - focc(i, kappa)*uq1**2*xq2_pow1(:, k_abs)
 
-            idx = idx + 1
-            eng(focc_idx(i, kappa)) = lam(i)/(sqrt(c**4 + lam(i)) + c**2)
+                idx = idx + 1
+                eng(focc_idx(i, kappa)) = lam_prev(i, kappa) &
+                    /(sqrt(c**4 + lam_prev(i, kappa)) + c**2)
+            end do
         end do
     end do
     if (.not. (size(eng) == idx)) error stop 'Size mismatch in energy array'
     cur_scf_err = maxval(abs(eng - prev_eng))
-    if (.not. refine_active .and. iter >= 2) then
+    if (.not. refine_active) then
         if (eps < 1.0e-6_dp) then
-            if (cur_scf_err < max(1.0e-6_dp, 100.0_dp*eps) &
-                    .or. (cur_scf_err < 1.0e-5_dp .and. cur_scf_err > prev_scf_err) &
+            if (cur_scf_err < max(5.0e-8_dp, 50.0_dp*eps) &
+                    .or. (cur_scf_err < 1.0e-6_dp .and. cur_scf_err > prev_scf_err) &
                     .or. iter >= 18) then
                 refine_active = .true.
             end if
-        else if (iter >= 25) then
-            refine_active = .true.
         end if
     end if
     prev_scf_err = cur_scf_err

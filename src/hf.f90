@@ -3,15 +3,15 @@ module hf
 use types, only: dp
 use feutils, only: define_connect, get_quad_pts, get_parent_quad_pts_wts, &
                    get_parent_nodes, c2fullc2, fe2quad_core, get_nodes, &
-                   integrate, phih_array, dphih_array
-use fe,     only: assemble_radial_S, assemble_radial_H_setup, &
-                   assemble_radial_H_complete
+                   integrate, tabulate_phih_dphih
+use fe,     only: assemble_radial_S, assemble_radial_H_setup_band, &
+                   assemble_radial_H_V_band
 use constants, only: pi
-use hartree_screening, only: assemble_poisson_A, hartree_potential3
+use hartree_screening, only: assemble_poisson_A_band, hartree_potential3_band
 use mixings, only: mixing_anderson
 use states,  only: get_atomic_states_nonrel_focc, nlf2focc, get_atomic_states_nonrel
 use energies, only: thomas_fermi_potential
-use solvers, only: solve_eig_irange, solve_sym_setup
+use solvers, only: solve_spd_band_setup, eig_band_cache_t, solve_eig_band_warm
 use rgsafemath, only: repro_sum
 implicit none
 private
@@ -34,14 +34,16 @@ subroutine solve_hf_schroed(Z, p, xiq, wtq, xe, eps, energies, Etot, V, DOFs)
     real(dp), allocatable :: xq(:, :), phihq(:,:), dphihq(:,:)
     real(dp), allocatable :: phihq_p(:,:), dphihq_p(:,:)
 
-    integer :: n, Lmax, l, i, al, eimax, iter
+    integer :: n, Lmax, l, i, j, eimax, iter
     integer, allocatable :: no(:), lo(:), focc_idx(:,:)
     real(dp), allocatable :: focc(:,:), fo(:), fo_idx(:), focc_idx_r(:,:)
 
-    real(dp), allocatable :: H(:,:), S(:), D(:,:), lam(:), fullc(:)
-    real(dp), allocatable :: Hl(:,:,:)      ! per-l base H (no V)
-    real(dp), allocatable :: Am_p(:,:)
-    integer, allocatable :: ipiv(:)
+    real(dp), allocatable :: S(:), fullc(:)
+    real(dp), allocatable :: AB_p(:,:)
+    real(dp), allocatable :: H_kin_b(:,:), H_cent_b(:,:), H_V_b(:,:), H_b(:,:)
+    real(dp), allocatable :: S_band(:,:), D_scaled(:,:), D_prev(:,:,:), lam_prev(:,:)
+    logical, allocatable :: has_prev(:)
+    type(eig_band_cache_t), allocatable :: eig_cache(:)
 
     real(dp), allocatable :: uq(:,:), rho(:,:), n_r(:,:), Vee(:,:), Vx(:,:), Vin(:,:), Vout(:,:), Veff(:,:)
     real(dp), allocatable :: orbitals(:,:,:), orbital_densities(:,:,:)
@@ -83,18 +85,11 @@ subroutine solve_hf_schroed(Z, p, xiq, wtq, xe, eps, energies, Etot, V, DOFs)
 
     allocate(phihq(Nq,p+1), dphihq(Nq,p+1))
     allocate(phihq_p(Nq,pp+1), dphihq_p(Nq,pp+1))
-    do al=1, p+1
-        call phih_array(xin,  al, xiq, phihq(:,al))
-        call dphih_array(xin, al, xiq, dphihq(:,al))
-    end do
-    do al=1, pp+1
-        call phih_array(xin_p,  al, xiq, phihq_p(:,al))
-        call dphih_array(xin_p, al, xiq, dphihq_p(:,al))
-    end do
+    call tabulate_phih_dphih(xin, xiq, phihq, dphihq)
+    call tabulate_phih_dphih(xin_p, xiq, phihq_p, dphihq_p)
 
     n = Nb
-    allocate(H(n,n), S(n))
-    allocate(D(n,n), lam(n), fullc(Nn))
+    allocate(S(n), fullc(Nn))
     allocate(uq(Nq,Ne), rho(Nq,Ne), n_r(Nq,Ne))
     allocate(Vee(Nq,Ne), Vx(Nq,Ne), Vin(Nq,Ne), Vout(Nq,Ne), Veff(Nq,Ne))
 
@@ -119,13 +114,25 @@ subroutine solve_hf_schroed(Z, p, xiq, wtq, xe, eps, energies, Etot, V, DOFs)
         S(i) = 1.0_dp/sqrt(S(i))
     end do
 
-    allocate(Am_p(Nb_p,Nb_p), ipiv(Nb_p))
-    Am_p = 0.0_dp
-    call assemble_poisson_A(xin_p, xe, ib_p, xiq, wtq, dphihq_p, Am_p)
-    call solve_sym_setup(Am_p, ipiv)
+    allocate(AB_p(pp + 1, Nb_p))
+    call assemble_poisson_A_band(xin_p, xe, ib_p, xiq, wtq, dphihq_p, AB_p)
+    call solve_spd_band_setup(AB_p, pp)
 
-    allocate(Hl(n,n,0:Lmax))
-    call assemble_radial_H_setup(0, Lmax, xin, xe, ib, xiq, wtq, phihq, dphihq, Hl)
+    allocate(H_kin_b(p + 1, n), H_cent_b(p + 1, n), H_V_b(p + 1, n), H_b(p + 1, n))
+    allocate(S_band(p + 1, n))
+    call assemble_radial_H_setup_band(xin, xe, ib, xiq, wtq, phihq, dphihq, &
+        H_kin_b, H_cent_b)
+    S_band = 0.0_dp
+    do j = 1, n
+        do i = j, min(n, j + p)
+            S_band(1 + i - j, j) = S(i)*S(j)
+        end do
+    end do
+    allocate(D_prev(n, size(focc, 1), 0:Lmax), lam_prev(size(focc, 1), 0:Lmax))
+    allocate(D_scaled(n, size(focc, 1)), has_prev(0:Lmax), eig_cache(0:Lmax))
+    D_prev = 0
+    lam_prev = 0
+    has_prev = .false.
 
     allocate(fo_idx(size(fo)))
     do i = 1, size(fo)
@@ -159,7 +166,7 @@ contains
     subroutine Ffunc(x, y, eng)
         real(dp), intent(in)  :: x(:)
         real(dp), intent(out) :: y(:), eng(:)
-        integer :: i_local, j_local, idx
+        integer :: i_local, idx
 
         Etot_old = Etot
         iter     = iter + 1
@@ -168,34 +175,32 @@ contains
         idx      = 0
 
         Veff = Vin - real(Z,dp)/xq
+        call assemble_radial_H_V_band(Veff, xin, xe, ib, xiq, wtq, phihq, H_V_b)
 
         do l=0, Lmax
-            call assemble_radial_H_complete(Veff, xin, xe, ib, xiq, wtq, phihq, Hl(:,:,l), H)
-
-            do concurrent(i_local=1:size(S), j_local=1:size(S), i_local >= j_local)
-                H(i_local,j_local) = H(i_local,j_local) * S(i_local) * S(j_local)
-            end do
-
             eimax = 0
             do i_local=1, size(focc,1)
                 if (focc(i_local,l) > 0.0_dp) eimax = i_local
             end do
             if (eimax == 0) cycle
 
-            call solve_eig_irange(H, 1, eimax, lam, D)
+            H_b = (H_kin_b + real(l*(l + 1), dp)*H_cent_b + H_V_b)*S_band
+            call solve_eig_band_warm(H_b, p, eimax, lam_prev(:, l), &
+                D_prev(:, :, l), has_prev(l), cache=eig_cache(l))
+            has_prev(l) = .true.
 
-            do i_local=1, size(S)
-                D(i_local,1:eimax) = D(i_local,1:eimax) * S(i_local)
+            do i_local=1, eimax
+                D_scaled(:, i_local) = D_prev(:, i_local, l)*S(:)
             end do
 
             do i_local=1, eimax
                 if (focc(i_local,l) <= tiny(1.0_dp)) cycle
 
-                call c2fullc2(in, ib, D(:Nb,i_local), fullc)
+                call c2fullc2(in, ib, D_scaled(:Nb, i_local), fullc)
                 call fe2quad_core(xe, xin, in, fullc, phihq, uq)
 
                 idx = focc_idx(i_local,l)
-                eng(idx)                  = lam(i_local)
+                eng(idx)                  = lam_prev(i_local, l)
                 orbitals(:,:,idx)         = uq
                 orbital_densities(:,:,idx)= (uq/xq)**2 / (4.0_dp*pi)
 
@@ -204,8 +209,8 @@ contains
         end do
         energies = eng
 
-        Vee = hartree_potential3(sum(fo), pp, xe, xin_p, in_p, ib_p, xiq, wtq, &
-                                 phihq_p, Am_p, ipiv, -4.0_dp*pi*rho)
+        Vee = hartree_potential3_band(sum(fo), pp, xe, xin_p, in_p, ib_p, xiq, wtq, &
+            xq, phihq_p, AB_p, -4.0_dp*pi*rho)
 
         call slater_exchange_potential(-rho, Vx)
         Vout = Vee + Vx
@@ -418,26 +423,25 @@ end subroutine radial_slater_integral_k
 
 
 subroutine argsort_ascending_global(v, idx)
-    ! Global argsort by ascending v(:)
+    ! Insertion sort. One pass when the quadrature radii are already ordered.
     real(dp), intent(in)  :: v(:)
     integer, intent(out)  :: idx(:)
-    integer :: n, i, j, imin, tmp
+    integer :: n, i, j, key
 
     n = size(v)
     do i = 1, n
         idx(i) = i
     end do
-    ! Simple selection sort is fine for typical M (<= a few thousand)
-    do i = 1, n-1
-        imin = i
-        do j = i+1, n
-            if (v(idx(j)) < v(idx(imin))) imin = j
+    do i = 2, n
+        key = idx(i)
+        j = i - 1
+        do
+            if (j < 1) exit
+            if (v(idx(j)) <= v(key)) exit
+            idx(j + 1) = idx(j)
+            j = j - 1
         end do
-        if (imin /= i) then
-            tmp     = idx(i)
-            idx(i)  = idx(imin)
-            idx(imin) = tmp
-        end if
+        idx(j + 1) = key
     end do
 end subroutine argsort_ascending_global
 

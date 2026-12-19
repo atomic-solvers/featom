@@ -5,14 +5,15 @@ use types
 use quadrature, only: gauss_pts, gauss_wts, gauss_pts_wts, lobatto_pts, &
     lobatto_wts, lobatto_pts_wts
 use rgsafemath, only: repro_sum
-use lapack, only: dgemm
-use solvers, only: solve_sym, solve_sym_setup, solve_sym2
+use lapack, only: dgemm, dsytrs
+use solvers, only: solve_sym, solve_sym_setup
 implicit none
 private
 public get_nodes, define_connect, get_quad_pts, define_connect_n, &
     define_connect_np, get_parent_quad_pts_wts, &
     fe2quad, fe2quad_core, fe2quad_gj_core, c2fullc, c2fullc2, fe_evaluate, &
     calc_proj_error, get_parent_nodes, phih, dphih, dphih_array, phih_array, &
+    tabulate_phih, tabulate_phih_dphih, &
     ddphih, quad_gauss, quad_lobatto, integrate, proj_fn, proj_fn_setup, &
     integrate2, fe2quad_gj, sum_neumaier
 
@@ -226,12 +227,9 @@ real(dp), intent(out) :: uq(:,:)  ! quadrature-grid representation of fullu
    ! uq(i,j) = value at ith quadrature point of jth element
 real(dp) :: phihq(size(xiq), size(xin)) ! parent basis fn values at quadrature points:
    ! phihq(i,j) = value of jth function at ith quadrature point
-integer :: iln                       ! local node index
 
 ! tabulate parent basis at quadrature points
-do iln = 1, size(xin)
-    call phih_array(xin, iln, xiq, phihq(:, iln))
-end do
+call tabulate_phih(xin, xiq, phihq)
 ! call the core method after calculating phihq
 call fe2quad_core(xe, xin, in, fullu, phihq, uq)
 end subroutine
@@ -250,12 +248,11 @@ real(dp), intent(in) :: phihq(:, :)  ! parent basis at quadrature points
 real(dp), intent(out) :: uq(:,:)  ! quadrature-grid representatin of fullu
    ! uq(i,j) = value at ith quadrature point of jth element
 integer :: ne, nq, p1, ie, iln
-real(dp), allocatable :: coeff(:,:)
+real(dp) :: coeff(size(xin), size(xe)-1)
 
 ne = size(xe) - 1
 nq = size(phihq, 1)
 p1 = size(xin)
-allocate(coeff(p1, ne))
 do ie = 1, ne
     do iln = 1, p1
         coeff(iln, ie) = fullu(in(iln, ie))
@@ -284,13 +281,10 @@ real(dp) :: phihq(size(xiq), size(xin)) ! parent basis fn values at quadrature p
    ! phihq(i,j) = value of jth function at ith quadrature point
 real(dp) :: phihq1(size(xiq), size(xin)) ! parent basis fn values at quadrature points:
    ! phihq(i,j) = value of jth function at ith quadrature point
-integer :: iln                       ! local node index
 
 ! tabulate parent basis at quadrature points
-do iln = 1, size(xin)
-    call phih_array(xin, iln, xiq, phihq(:, iln))
-    call phih_array(xin, iln, xiq1, phihq1(:, iln))
-end do
+call tabulate_phih(xin, xiq, phihq)
+call tabulate_phih(xin, xiq1, phihq1)
 call fe2quad_gj_core(xe, xin, in, fullu, phihq, phihq1, uq)
 end subroutine
 
@@ -439,7 +433,7 @@ real(dp), intent(in) :: uq(:,:)  ! FE coefficient representatin of fullu: full v
 real(dp), intent(out) :: uq2(:,:)
 real(dp) phihq(size(xiq),p+1) ! parent basis fn values at quadrature points:
    ! phihq(i,j) = value of jth function at ith quadrature point
-integer :: ie,iln                    ! element, local node indices
+integer :: ie
 integer :: i, j, Ne, dofs
 real(dp) :: xin(p+1), al, jac, xa, xb
 real(dp), allocatable :: A(:, :), f(:), x(:)
@@ -456,9 +450,7 @@ allocate(in(p+1,Ne),ib(p+1,Ne))
 call define_connect(2, 2, Ne, p, in, ib)
 
 ! tabulate parent basis at quadrature points
-do iln = 1, p+1
-   call phih_array(xin, iln, xiq, phihq(:, iln))
-end do
+call tabulate_phih(xin, xiq, phihq)
 
 dofs = maxval(in)
 allocate(A(dofs, dofs), f(dofs), x(dofs))
@@ -489,9 +481,10 @@ integer, intent(in) :: p
 real(dp), intent(in) :: xe(:)
 real(dp), intent(in) :: xiq(:), wtq(:), xiq2(:)
 real(dp), intent(out) :: P_mat(:,:)
-integer :: nq, nq2, p1, i, j, q
+integer :: nq, nq2, p1, j, info
 real(dp) :: xin(p+1), jac
-real(dp), allocatable :: phihq(:,:), phihq2(:,:), A(:,:), R(:,:), X(:,:)
+real(dp), allocatable :: phihq(:,:), phihq2(:,:), A(:,:), R(:,:), X(:,:), &
+    Bscal(:,:)
 integer, allocatable :: ipiv(:)
 
 if (.not. p >= 1) error stop "p >= 1 required"
@@ -505,23 +498,19 @@ if (size(P_mat, 1) /= nq2 .or. size(P_mat, 2) /= nq) &
 
 call get_parent_nodes(2, p, xin)
 allocate(phihq(nq, p1), phihq2(nq2, p1))
-do i = 1, p1
-    call phih_array(xin, i, xiq, phihq(:, i))
-    call phih_array(xin, i, xiq2, phihq2(:, i))
-end do
+call tabulate_phih(xin, xiq, phihq)
+call tabulate_phih(xin, xiq2, phihq2)
 jac = (xe(2) - xe(1))/2
-allocate(A(p1, p1), R(p1, nq), X(p1, nq), ipiv(p1))
+allocate(A(p1, p1), R(p1, nq), X(p1, nq), ipiv(p1), Bscal(nq, p1))
 do j = 1, p1
-    do i = j, p1
-        A(i, j) = repro_sum(wtq*phihq(:, i)*phihq(:, j)*jac)
-        if (i /= j) A(j, i) = A(i, j)
-    end do
-    R(j, :) = wtq*phihq(:, j)*jac
+    Bscal(:, j) = wtq*jac*phihq(:, j)
+    R(j, :) = Bscal(:, j)
 end do
+call dgemm('T', 'N', p1, p1, nq, 1.0_dp, phihq, nq, Bscal, nq, 0.0_dp, A, p1)
 call solve_sym_setup(A, ipiv)
-do q = 1, nq
-    X(:, q) = solve_sym2(A, R(:, q), ipiv)
-end do
+X = R
+call dsytrs('L', p1, nq, A, p1, ipiv, X, p1, info)
+if (info /= 0) error stop "proj_fn_setup: dsytrs failed"
 call dgemm('N', 'N', nq2, nq, p1, 1.0_dp, phihq2, nq2, X, p1, 0.0_dp, &
     P_mat, nq2)
 end subroutine
@@ -536,7 +525,7 @@ real(dp) :: error(size(xe)-1) ! errors for each element
    ! values for domain-boundary nodes / basis functions
 real(dp) phihq(size(xiq),p+1) ! parent basis fn values at quadrature points: 
    ! phihq(i,j) = value of jth function at ith quadrature point
-integer :: ie,iln,iq                 ! element, local node, quad point indices
+integer :: ie
 integer :: i, j, Ne, dofs
 real(dp) :: xin(p+1), al, jac, xa, xb, norm
 real(dp), allocatable :: A(:, :), f(:), x(:), xn(:)
@@ -558,11 +547,7 @@ allocate(in(p+1,Ne),ib(p+1,Ne))
 call define_connect(2, 2, Ne, p, in, ib)
 
 ! tabulate parent basis at quadrature points
-do iln = 1, p+1
-   do iq = 1, size(xiq)
-      phihq(iq,iln) = phih(xin,iln,xiq(iq))
-   end do
-end do
+call tabulate_phih(xin, xiq, phihq)
 
 dofs = maxval(in)
 !print *, "DOFS=", dofs
@@ -719,6 +704,167 @@ do j = 1, size(xin)
 end do
 end subroutine
 
+subroutine barycentric_weights(xin, w)
+! Scaled barycentric weights
+! w(j) = 1 / prod_{k /= j} (2*(xin(j) - xin(k))).
+! The factor 2 matches the logarithmic capacity of [-1, 1], so the product
+! stays O(1) for Lobatto nodes even when p > 100. A common scale cancels in
+! the barycentric ratio. If any product leaves [1e-100, 1e100], recompute
+! by a shifted log-sum so w neither overflows nor underflows.
+real(dp), intent(in) :: xin(:)
+real(dp), intent(out) :: w(:)
+integer :: j, k, p1
+real(dp) :: prod, diff, shift
+real(dp) :: log_abs(size(xin)), sgn(size(xin))
+logical :: direct_ok
+
+p1 = size(xin)
+if (p1 == 1) then
+    w(1) = 1.0_dp
+    return
+end if
+direct_ok = .true.
+do j = 1, p1
+    prod = 1.0_dp
+    do k = 1, p1
+        if (k == j) cycle
+        prod = prod*(2.0_dp*(xin(j) - xin(k)))
+    end do
+    if (abs(prod) < 1.0e-100_dp .or. abs(prod) > 1.0e100_dp) then
+        direct_ok = .false.
+        exit
+    end if
+    w(j) = 1.0_dp/prod
+end do
+if (direct_ok) return
+do j = 1, p1
+    log_abs(j) = 0.0_dp
+    sgn(j) = 1.0_dp
+    do k = 1, p1
+        if (k == j) cycle
+        diff = xin(j) - xin(k)
+        log_abs(j) = log_abs(j) + log(abs(2.0_dp*diff))
+        if (diff < 0.0_dp) sgn(j) = -sgn(j)
+    end do
+    log_abs(j) = -log_abs(j)
+end do
+shift = maxval(log_abs)
+do j = 1, p1
+    w(j) = sgn(j)*exp(log_abs(j) - shift)
+end do
+end subroutine
+
+subroutine tabulate_phih(xin, xiq, phihq)
+! Lagrange basis at xiq. phihq(q, j) = phi_j(xiq(q)).
+real(dp), intent(in) :: xin(:)
+real(dp), intent(in) :: xiq(:)
+real(dp), intent(out) :: phihq(:, :)
+integer :: nq, p1, q, j, m
+real(dp) :: dm, dist, best, s0, inv_d, wm
+real(dp) :: w(size(xin)), t(size(xin))
+
+nq = size(xiq)
+p1 = size(xin)
+if (size(phihq, 1) /= nq .or. size(phihq, 2) /= p1) &
+    error stop "tabulate_phih: phihq shape"
+if (p1 == 1) then
+    phihq(:, 1) = 1.0_dp
+    return
+end if
+call barycentric_weights(xin, w)
+do q = 1, nq
+    m = 1
+    best = abs(xiq(q) - xin(1))
+    do j = 2, p1
+        dist = abs(xiq(q) - xin(j))
+        if (dist < best) then
+            best = dist
+            m = j
+        end if
+    end do
+    dm = xiq(q) - xin(m)
+    s0 = 0.0_dp
+    do j = 1, p1
+        if (j == m) cycle
+        t(j) = w(j)/(xiq(q) - xin(j))
+        s0 = s0 + t(j)
+    end do
+    wm = w(m)
+    inv_d = 1.0_dp/(wm + dm*s0)
+    do j = 1, p1
+        if (j == m) then
+            phihq(q, j) = wm*inv_d
+        else
+            phihq(q, j) = (dm*t(j))*inv_d
+        end if
+    end do
+end do
+end subroutine
+
+subroutine tabulate_phih_dphih(xin, xiq, phihq, dphihq)
+! Lagrange basis and its derivative at xiq.
+! The rewritten barycentric form is exact for dm = 0 and dm /= 0:
+! no division by dm and no cancellation of the node term.
+real(dp), intent(in) :: xin(:)
+real(dp), intent(in) :: xiq(:)
+real(dp), intent(out) :: phihq(:, :)
+real(dp), intent(out) :: dphihq(:, :)
+integer :: nq, p1, q, j, m
+real(dp) :: dm, dm2, dist, best, s0, s1, inv_d, inv_d2, wm
+real(dp) :: inv_dx, tj, uj
+real(dp) :: w(size(xin)), t(size(xin)), u(size(xin))
+
+nq = size(xiq)
+p1 = size(xin)
+if (size(phihq, 1) /= nq .or. size(phihq, 2) /= p1 .or. &
+        size(dphihq, 1) /= nq .or. size(dphihq, 2) /= p1) &
+    error stop "tabulate_phih_dphih: shape"
+if (p1 == 1) then
+    phihq(:, 1) = 1.0_dp
+    dphihq(:, 1) = 0.0_dp
+    return
+end if
+call barycentric_weights(xin, w)
+do q = 1, nq
+    m = 1
+    best = abs(xiq(q) - xin(1))
+    do j = 2, p1
+        dist = abs(xiq(q) - xin(j))
+        if (dist < best) then
+            best = dist
+            m = j
+        end if
+    end do
+    dm = xiq(q) - xin(m)
+    s0 = 0.0_dp
+    s1 = 0.0_dp
+    do j = 1, p1
+        if (j == m) cycle
+        inv_dx = 1.0_dp/(xiq(q) - xin(j))
+        tj = w(j)*inv_dx
+        uj = tj*inv_dx
+        t(j) = tj
+        u(j) = uj
+        s0 = s0 + tj
+        s1 = s1 + uj
+    end do
+    wm = w(m)
+    inv_d = 1.0_dp/(wm + dm*s0)
+    inv_d2 = inv_d*inv_d
+    dm2 = dm*dm
+    do j = 1, p1
+        if (j == m) then
+            phihq(q, j) = wm*inv_d
+            dphihq(q, j) = -wm*(s0 - dm*s1)*inv_d2
+        else
+            phihq(q, j) = (dm*t(j))*inv_d
+            dphihq(q, j) = (wm*(t(j) - dm*u(j)) &
+                + dm2*(t(j)*s1 - u(j)*s0))*inv_d2
+        end if
+    end do
+end do
+end subroutine
+
 real(dp) pure function ddphih(xin, n, xi)
 ! For debugging purposes only
 ! "d^2 phi hat": 2nd derivative of nth Lagrange polynomial with nodes 'xin' at
@@ -761,10 +907,9 @@ real(dp) function integrate(xe, wtq, uq) result(r)
 ! Computes the integral of the function 'uq' given at quadrature points
 real(dp), intent(in) :: xe(:), wtq(:), uq(:,:)
 real(dp) :: jac
-real(dp), allocatable :: elem(:)
+real(dp) :: elem(size(xe)-1)
 integer :: e, ne
 ne = size(xe) - 1
-allocate(elem(ne))
 do e = 1, ne
     jac = (xe(e+1) - xe(e))/2
     elem(e) = repro_sum(uq(:, e)*wtq*jac)
@@ -778,13 +923,13 @@ real(dp) function integrate2(xe, xiq, xiq_gj, wtq, wtq_gj, zeta, uq) result(r)
 ! xiq are Gauss-Legendre quadrature points for the rest
 real(dp), intent(in) :: xe(:), xiq(:), xiq_gj(:), wtq(:), wtq_gj(:), uq(:,:), zeta
 real(dp) :: jac
-real(dp), allocatable :: elem(:), term(:)
+real(dp) :: elem(size(xe)-1)
+real(dp) :: term(size(uq, 1))
 integer :: e, ne, nq
 ne = size(xe) - 1
 nq = size(uq, 1)
 if (size(xiq) /= nq .or. size(wtq) /= nq) &
     error stop "integrate2: quadrature length does not match uq"
-allocate(elem(ne), term(nq))
 do e = 1, ne
     jac = (xe(e+1) - xe(e))/2
     if (e == 1 .and. zeta > -1) then

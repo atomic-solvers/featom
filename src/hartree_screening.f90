@@ -2,14 +2,16 @@ module hartree_screening
 ! Hartree screening function
 use types, only: dp
 use rgsafemath, only: repro_sum
+use lapack, only: dgemm
 use feutils, only: define_connect, c2fullc2, get_parent_nodes, &
         phih_array, dphih_array, get_quad_pts, &
         fe2quad_core, fe2quad_gj
-use solvers, only: solve_sym, solve_sym2
+use solvers, only: solve_sym, solve_sym2, solve_spd_band_solve
 implicit none
 private
 public assemble_poisson_A, hartree_potential3, hartree_potential_gj, &
-    poisson_gj_cache_t, poisson_gj_setup, hartree_potential_gj_cached
+    poisson_gj_cache_t, poisson_gj_setup, hartree_potential_gj_cached, &
+    assemble_poisson_A_band, hartree_potential3_band
 
 type :: poisson_gj_cache_t
     real(dp), allocatable :: xe(:)
@@ -547,6 +549,99 @@ do e = 2, cache%Ne
         /cache%xq(:, e)
     Q_before = Q_before + elem_Q(e)
 end do
+end function
+
+subroutine assemble_poisson_A_band(xin, xe, ib, xiq, wtq, dphihq, AB_p)
+! Lower symmetric band of the radial Poisson matrix.
+! AB(1 + i - j, j) = A(i, j) for j <= i <= min(Nb, j + p).
+real(dp), intent(in) :: xin(:)
+real(dp), intent(in) :: xe(:)
+integer, intent(in) :: ib(:, :)
+real(dp), intent(in) :: xiq(:), wtq(:)
+real(dp), intent(in) :: dphihq(:, :)
+real(dp), intent(out) :: AB_p(:, :)
+integer :: Ne, Nb, p, p1, Nq, e, al, be, i, j
+real(dp) :: xa, xb, jac
+real(dp), allocatable :: x(:), m(:), Bscal(:, :), Ke(:, :)
+
+Ne = size(ib, 2)
+Nb = maxval(ib)
+p = size(xin) - 1
+p1 = p + 1
+Nq = size(xiq)
+if (size(xin) /= size(ib, 1)) &
+    error stop "Error: inconsistent parent node and connectivity dimensions."
+if (size(AB_p, 1) < p + 1) &
+    error stop "assemble_poisson_A_band: band leading dimension"
+if (size(AB_p, 2) /= Nb) &
+    error stop "assemble_poisson_A_band: Nb mismatch"
+AB_p = 0
+allocate(x(Nq), m(Nq), Bscal(Nq, p1), Ke(p1, p1))
+do e = 1, Ne
+    xa = xe(e)
+    xb = xe(e + 1)
+    jac = (xb - xa)/2
+    x = (xiq + 1)/2*(xb - xa) + xa
+    m = wtq*x**2/jac
+    do al = 1, p1
+        Bscal(:, al) = m*dphihq(:, al)
+    end do
+    call dgemm('T', 'N', p1, p1, Nq, 1.0_dp, dphihq, Nq, Bscal, Nq, &
+        0.0_dp, Ke, p1)
+    do be = 1, p1
+        j = ib(be, e)
+        if (j == 0) cycle
+        do al = 1, p1
+            i = ib(al, e)
+            if (i == 0) cycle
+            if (i < j) cycle
+            if (i - j + 1 > size(AB_p, 1)) &
+                error stop "assemble_poisson_A_band: band index"
+            AB_p(1 + i - j, j) = AB_p(1 + i - j, j) + Ke(al, be)
+        end do
+    end do
+end do
+end subroutine
+
+function hartree_potential3_band(N, p, xe, xin, in, ib, xiq, wtq, xq, phihq, &
+        AB_p, f) result(uq)
+! Band form of hartree_potential3. AB_p is already factored by
+! solve_spd_band_setup(AB_p, p).
+real(dp), intent(in) :: N
+integer, intent(in) :: p
+real(dp), intent(in) :: xe(:), xin(:), xiq(:), wtq(:)
+real(dp), intent(in) :: xq(:, :), phihq(:, :), AB_p(:, :), f(:, :)
+integer, intent(in) :: in(:, :), ib(:, :)
+real(dp) :: uq(size(xiq), size(xe)-1)
+integer :: Ne, Nb, Nq, p1, e, al, i
+real(dp) :: fullc((size(xe)-1)*p + 1)
+real(dp), allocatable :: W_f(:, :), F_loc(:, :), bv(:), u(:)
+
+Ne = size(xe) - 1
+Nq = size(xiq)
+p1 = p + 1
+if (size(xin) /= p1 .or. size(ib, 1) /= p1) &
+    error stop "hartree_potential3_band: p does not match xin or ib"
+if (.not. (size(fullc) == maxval(in))) error stop "Wrong size for fullc"
+Nb = maxval(ib)
+allocate(W_f(Nq, Ne), F_loc(p1, Ne), bv(Nb), u(Nb))
+do e = 1, Ne
+    W_f(:, e) = (wtq*xq(:, e)**2*((xe(e + 1) - xe(e))/2.0_dp))*f(:, e)
+end do
+call dgemm('T', 'N', p1, Ne, Nq, 1.0_dp, phihq, Nq, W_f, Nq, 0.0_dp, &
+    F_loc, p1)
+bv = 0
+do e = 1, Ne
+    do al = 1, p1
+        i = ib(al, e)
+        if (i == 0) cycle
+        bv(i) = bv(i) + F_loc(al, e)
+    end do
+end do
+call solve_spd_band_solve(AB_p, p, bv, u)
+call c2fullc2(in, ib, u, fullc)
+call fe2quad_core(xe, xin, in, fullc, phihq, uq)
+uq = uq + N/xe(Ne + 1)
 end function
 
 end module
