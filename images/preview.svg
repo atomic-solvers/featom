@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-labelledby="title desc">
+  <title id="title">featom</title>
+  <desc id="desc">Solve the radial Schrodinger and Dirac equations with finite elements. Compare meshes, build the Fortran library and run the atomic structure tests.</desc>
+  <rect width="1200" height="630" fill="#132137"/>
+  <path d="M712 0h488v630H712z" fill="#f8c55b"/>
+  <g font-family="DejaVu Sans, sans-serif" fill="#faf7ed">
+    <text x="62" y="90" fill="#f8c55b" font-size="22" font-weight="bold" letter-spacing="4">ATOMIC SOLVERS</text>
+    <text x="56" y="285" font-weight="bold" font-size="96" letter-spacing="-3">featom</text>
+    <text x="61" y="407" font-size="35">Radial finite elements</text>
+    <text x="61" y="455" font-size="35">for atomic structure</text>
+    <path d="M62 533h585" stroke="#6b7889"/>
+    <text x="62" y="579" font-family="DejaVu Sans Mono, monospace" font-size="20" fill="#f8c55b">atomic-solvers.github.io/featom</text>
+  </g>
+  <g transform="translate(780 140)">
+    <path d="M0 282L355 282" stroke="#132137" stroke-width="3" fill="none"/>
+    <path d="M0.0 282.0L2.9 249.0L5.8 219.7L8.8 193.9L11.7 171.1L14.6 151.3L17.5 134.0L20.4 119.1L23.3 106.4L26.3 95.7L29.2 86.7L32.1 79.3L35.0 73.4L37.9 68.9L40.8 65.5L43.8 63.1L46.7 61.8L49.6 61.3L52.5 61.5L55.4 62.5L58.3 64.0L61.3 66.1L64.2 68.6L67.1 71.6L70.0 74.9L72.9 78.5L75.8 82.3L78.8 86.4L81.7 90.6L84.6 95.0L87.5 99.5L90.4 104.1L93.3 108.8L96.3 113.5L99.2 118.2L102.1 123.0L105.0 127.7L107.9 132.4L110.8 137.1L113.8 141.7L116.7 146.2L119.6 150.7L122.5 155.1L125.4 159.5L128.3 163.7L131.3 167.9L134.2 172.0L137.1 176.0L140.0 179.8L142.9 183.6L145.8 187.3L148.8 190.9L151.7 194.4L154.6 197.7L157.5 201.0L160.4 204.2L163.3 207.3L166.3 210.2L169.2 213.1L172.1 215.9L175.0 218.6L177.9 221.2L180.8 223.7L183.8 226.1L186.7 228.4L189.6 230.7L192.5 232.8L195.4 234.9L198.3 236.9L201.3 238.9L204.2 240.7L207.1 242.5L210.0 244.2L212.9 245.9L215.8 247.4L218.8 249.0L221.7 250.4L224.6 251.8L227.5 253.2L230.4 254.4L233.3 255.7L236.3 256.9L239.2 258.0L242.1 259.1L245.0 260.1L247.9 261.1L250.8 262.1L253.8 263.0L256.7 263.8L259.6 264.7L262.5 265.5L265.4 266.2L268.3 267.0L271.3 267.7L274.2 268.3L277.1 269.0L280.0 269.6L282.9 270.2L285.8 270.7L288.8 271.2L291.7 271.8L294.6 272.2L297.5 272.7L300.4 273.1L303.3 273.6L306.3 274.0L309.2 274.3L312.1 274.7L315.0 275.1L317.9 275.4L320.8 275.7L323.8 276.0L326.7 276.3L329.6 276.6L332.5 276.8L335.4 277.1L338.3 277.3L341.3 277.6L344.2 277.8L347.1 278.0L350.0 278.2" fill="none" stroke-width="7" stroke="#132137" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M0 282L0 282" stroke="#132137" stroke-width="2" fill="none"/>
+    <circle cx="0" cy="282" r="9" fill="#132137"/>
+    <circle cx="0" cy="282" r="5" fill="#fffbef"/>
+    <path d="M25 100.04080208620996L25 282" stroke="#132137" stroke-width="2" fill="none"/>
+    <circle cx="25" cy="100.04080208620996" r="9" fill="#132137"/>
+    <circle cx="25" cy="100.04080208620996" r="5" fill="#fffbef"/>
+    <path d="M50 61.27233529713459L50 282" stroke="#132137" stroke-width="2" fill="none"/>
+    <circle cx="50" cy="61.27233529713459" r="9" fill="#132137"/>
+    <circle cx="50" cy="61.27233529713459" r="5" fill="#fffbef"/>
+    <path d="M80 88.17934272513082L80 282" stroke="#132137" stroke-width="2" fill="none"/>
+    <circle cx="80" cy="88.17934272513082" r="9" fill="#132137"/>
+    <circle cx="80" cy="88.17934272513082" r="5" fill="#fffbef"/>
+    <path d="M120 151.36614726324598L120 282" stroke="#132137" stroke-width="2" fill="none"/>
+    <circle cx="120" cy="151.36614726324598" r="9" fill="#132137"/>
+    <circle cx="120" cy="151.36614726324598" r="5" fill="#fffbef"/>
+    <path d="M175 218.58549481313116L175 282" stroke="#132137" stroke-width="2" fill="none"/>
+    <circle cx="175" cy="218.58549481313116" r="9" fill="#132137"/>
+    <circle cx="175" cy="218.58549481313116" r="5" fill="#fffbef"/>
+    <path d="M250 261.7861590027436L250 282" stroke="#132137" stroke-width="2" fill="none"/>
+    <circle cx="250" cy="261.7861590027436" r="9" fill="#132137"/>
+    <circle cx="250" cy="261.7861590027436" r="5" fill="#fffbef"/>
+    <path d="M350 278.170095744671L350 282" stroke="#132137" stroke-width="2" fill="none"/>
+    <circle cx="350" cy="278.170095744671" r="9" fill="#132137"/>
+    <circle cx="350" cy="278.170095744671" r="5" fill="#fffbef"/>
+
+  </g>
+</svg>
