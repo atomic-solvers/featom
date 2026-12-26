@@ -10,7 +10,7 @@ been used for the Dirac equation, which eliminates spurious states.
 Detailed description of methods, convergence studies and implementation details
 may be found in the following article:
 
-> Čertík, Ondřej, et al. High-Order Finite Element Method for Atomic Structure Calculations. Computer Physics Communications, Volume 297, 2024, ISSN 0010-4655. https://www.sciencedirect.com/science/article/pii/S001046552300396X, http://arxiv.org/abs/2307.05856.
+> Čertík, Ondřej, et al. High-Order Finite Element Method for Atomic Structure Calculations. Computer Physics Communications, Volume 297, 2024, ISSN 0010-4655. [Journal article](https://doi.org/10.1016/j.cpc.2023.109051) and [preprint](https://arxiv.org/abs/2307.05856).
 
 ## Accuracy
 
@@ -24,7 +24,7 @@ The converged nonrelativistic and relativistic results agree with
 1e-8 Ha accuracy, and with the NIST benchmarks to the stated accuracy of those
 benchmarks (2e-6 Ha in eigenvalues and 1e-6 Ha in total energies).
 
-http://physics.nist.gov/PhysRefData/DFTdata/Tables/ptable.html
+https://physics.nist.gov/PhysRefData/DFTdata/Tables/ptable.html
 
 The accuracy is on par with [dftatom](https://github.com/certik/dftatom/) and
 uses significantly less computationally expensive routines.
@@ -59,7 +59,7 @@ Where the parameters to `conv` are:
 
 ### Setting up
 
-We can use an `anaconda` helper like `micromamba` (installation instructions [are here](https://mamba.readthedocs.io/en/latest/installation.html).
+[Install micromamba](https://mamba.readthedocs.io/en/stable/installation/micromamba-installation.html) to create the build environment.
 
 We can now set up the tools needed. We support both `fpm` and `meson` as build systems.
 
