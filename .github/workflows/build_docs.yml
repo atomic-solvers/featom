@@ -32,11 +32,6 @@ jobs:
         run: |
           set -euo pipefail
           cd apidocs
-          mkdir -p tags
-          curl -fsSL --retry 3 --retry-delay 2 --max-time 60 \
-            https://upload.cppreference.com/mwiki/images/f/f8/cppreference-doxygen-web.tag.xml \
-            -o tags/cppreference-doxygen-web.tag.xml \
-            || echo "warn: cppreference tag download failed; continuing without it"
           curl -fsSL https://github.com/HaoZeke/doxyYoda/releases/download/v0.2.2/doxyYoda_0.2.2.tar.gz \
             -o doxyYoda_0.2.2.tar.gz
           echo "edbd5f13cd2a611cccd5a8e020df3298b084056f48cb8b5ae07c461ecc97ae3a  doxyYoda_0.2.2.tar.gz" | sha256sum -c -

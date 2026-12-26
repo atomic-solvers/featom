@@ -85,9 +85,14 @@ fpm run --profile=release conv -- 0 0 5
 
 #### Using `meson`
 
+The [Meson options](https://github.com/atomic-solvers/featom/blob/main/meson_options.txt)
+`with_app` and `with_tests` are both off by default. Enable `with_app` to
+build the `conv` example.
+
 ``` bash
 # release mode is the default
 meson setup bbdir -Dwith_app=true
+meson compile -C bbdir
 ./bbdir/app/conv 0 0 5
 ```
 
@@ -97,8 +102,8 @@ Tests can be run by:
 ```
 fpm test
 # Or, changing to debug
-meson setup bbdir -Dwith_tests=true --buildtype=debug
-meson test -C bbdir
+meson setup testdir -Dwith_tests=true --buildtype=debug
+meson test -C testdir
 1/8 CoulombSchroed         OK              0.05s
 2/8 DftSchroedFast         OK              0.06s
 3/8 HarmonicSchroed        OK              0.11s
