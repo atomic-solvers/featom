@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="400" viewBox="0 0 760 400" fill="none" role="img" aria-labelledby="featomHeroTitle">
+<title id="featomHeroTitle">featom -- radial finite-element atomic solvers</title>
+<desc>Uranium Z=92 exponential mesh from featom meshexp, Ne=6, rmin=0, rmax=30, first element [0, 0.005], element ratio a=4903.58. Element 1 markers are the n=10 Gauss-Jacobi nodes for alpha=0, beta=alpha_J=-0.517731 (2*gamma-2, gamma=sqrt(1-(Z/c)^2), c=137.0359895). Elements 2..6 carry the 12-point Gauss-Lobatto-Legendre nodes. Curves are nodeless Dirac radial densities P^2+Q^2 ~ r^(2*gamma)*exp(-2*lambda*r) for 1s1/2 (peak 0.00806 a0) and 2p3/2 (peak 0.04096 a0). The right-hand curve is the spectral envelope max(1e-8, 10^(-1.5-0.32*(p-5))) meeting the published 1e-8 Ha NIST / dftatom floor (Certik et al., CPC 297, 2024).</desc>
+<rect x="0.75" y="0.75" width="758.5" height="398.5" rx="16" fill="#121a16" stroke="#2c3d32" stroke-width="1.5"/>
+<rect x="7" y="7" width="746" height="386" rx="12" fill="none" stroke="#7aaf92" stroke-opacity="0.28" stroke-width="1"/>
+<text x="22" y="30" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="18" font-weight="700" letter-spacing="0.01em"><tspan fill="#e08638">fe</tspan><tspan fill="#d5e0d4">atom</tspan></text>
+<text x="738.00" y="30.00" text-anchor="end" fill="#c9a227" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="13" font-weight="650" letter-spacing="0">Z = 92   |   CPC 2024</text>
+<rect x="16" y="46" width="456" height="292" rx="10" fill="#18241e" stroke="#2c3d32"/>
+<text x="28.00" y="68.00" text-anchor="start" fill="#d5e0d4" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" letter-spacing="0">U exponential mesh, Ne = 6</text>
+<text x="28.00" y="86.00" text-anchor="start" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="12" font-weight="600" letter-spacing="0">alpha_J = -0.518 on element 1</text>
+<rect x="36" y="100" width="160" height="178" rx="4" fill="#101712"/>
+<rect x="214" y="100" width="242" height="178" rx="4" fill="#101712"/>
+<path d="M204 176 l8 8 M200 190 l8 8" stroke="#b7c9bc" stroke-width="1.3" stroke-linecap="round"/>
+<rect x="46.00" y="108.00" width="36.72" height="162.00" fill="#e08638" fill-opacity="0.10"/>
+<line x1="82.72" y1="108.00" x2="82.72" y2="270.00" stroke="#2c3d32" stroke-width="1"/>
+<path d="M46.07,269.97 L46.67,269.14 L47.26,267.83 L47.85,266.22 L48.45,264.38 L49.04,262.36 L49.64,260.19 L50.23,257.91 L50.82,255.53 L51.42,253.07 L52.01,250.53 L52.61,247.95 L53.20,245.32 L53.79,242.65 L54.39,239.95 L54.98,237.24 L55.57,234.51 L56.17,231.77 L56.76,229.03 L57.36,226.29 L57.95,223.56 L58.54,220.83 L59.14,218.12 L59.73,215.43 L60.33,212.75 L60.92,210.09 L61.51,207.46 L62.11,204.86 L62.70,202.28 L63.29,199.74 L63.89,197.22 L64.48,194.74 L65.08,192.29 L65.67,189.88 L66.26,187.51 L66.86,185.17 L67.45,182.87 L68.05,180.61 L68.64,178.39 L69.23,176.21 L69.83,174.08 L70.42,171.98 L71.01,169.93 L71.61,167.91 L72.20,165.95 L72.80,164.02 L73.39,162.14 L73.98,160.30 L74.58,158.50 L75.17,156.75 L75.77,155.03 L76.36,153.37 L76.95,151.74 L77.55,150.16 L78.14,148.62 L78.73,147.12 L79.33,145.67 L79.92,144.25 L80.52,142.88 L81.11,141.55 L81.70,140.26 L82.30,139.02 L82.89,137.81 L83.49,136.64 L84.08,135.51 L84.67,134.42 L85.27,133.38 L85.86,132.36 L86.45,131.39 L87.05,130.46 L87.64,129.56 L88.24,128.70 L88.83,127.87 L89.42,127.08 L90.02,126.33 L90.61,125.61 L91.20,124.93 L91.80,124.28 L92.39,123.66 L92.99,123.08 L93.58,122.53 L94.17,122.01 L94.77,121.53 L95.36,121.07 L95.96,120.65 L96.55,120.25 L97.14,119.89 L97.74,119.55 L98.33,119.24 L98.92,118.96 L99.52,118.71 L100.11,118.49 L100.71,118.29 L101.30,118.12 L101.89,117.97 L102.49,117.85 L103.08,117.76 L103.68,117.69 L104.27,117.64 L104.86,117.62 L105.46,117.62 L106.05,117.64 L106.64,117.69 L107.24,117.75 L107.83,117.84 L108.43,117.95 L109.02,118.07 L109.61,118.22 L110.21,118.39 L110.80,118.58 L111.40,118.78 L111.99,119.01 L112.58,119.25 L113.18,119.50 L113.77,119.78 L114.36,120.07 L114.96,120.38 L115.55,120.70 L116.15,121.04 L116.74,121.40 L117.33,121.77 L117.93,122.15 L118.52,122.55 L119.12,122.96 L119.71,123.38 L120.30,123.82 L120.90,124.27 L121.49,124.73 L122.08,125.20 L122.68,125.69 L123.27,126.18 L123.87,126.69 L124.46,127.21 L125.05,127.73 L125.65,128.27 L126.24,128.82 L126.83,129.37 L127.43,129.94 L128.02,130.51 L128.62,131.10 L129.21,131.69 L129.80,132.29 L130.40,132.89 L130.99,133.50 L131.59,134.13 L132.18,134.75 L132.77,135.39 L133.37,136.03 L133.96,136.67 L134.55,137.33 L135.15,137.98 L135.74,138.65 L136.34,139.31 L136.93,139.99 L137.52,140.67 L138.12,141.35 L138.71,142.03 L139.31,142.73 L139.90,143.42 L140.49,144.12 L141.09,144.82 L141.68,145.53 L142.27,146.23 L142.87,146.95 L143.46,147.66 L144.06,148.38 L144.65,149.09 L145.24,149.82 L145.84,150.54 L146.43,151.26 L147.03,151.99 L147.62,152.72 L148.21,153.45 L148.81,154.18 L149.40,154.91 L149.99,155.64 L150.59,156.38 L151.18,157.11 L151.78,157.85 L152.37,158.58 L152.96,159.32 L153.56,160.05 L154.15,160.79 L154.75,161.52 L155.34,162.26 L155.93,163.00 L156.53,163.73 L157.12,164.47 L157.71,165.20 L158.31,165.93 L158.90,166.66 L159.50,167.40 L160.09,168.13 L160.68,168.85 L161.28,169.58 L161.87,170.31 L162.47,171.03 L163.06,171.76 L163.65,172.48 L164.25,173.20 L164.84,173.92 L165.43,174.64 L166.03,175.35 L166.62,176.06 L167.22,176.77 L167.81,177.48 L168.40,178.19 L169.00,178.89 L169.59,179.60 L170.18,180.30 L170.78,180.99 L171.37,181.69 L171.97,182.38 L172.56,183.07 L173.15,183.76 L173.75,184.44 L174.34,185.13 L174.94,185.80 L175.53,186.48 L176.12,187.15 L176.72,187.83 L177.31,188.49 L177.90,189.16 L178.50,189.82 L179.09,190.48 L179.69,191.13 L180.28,191.79 L180.87,192.44 L181.47,193.08 L182.06,193.72 L182.66,194.36 L183.25,195.00 L183.84,195.63 L184.44,196.26 L185.03,196.89 L185.62,197.51 L186.22,198.13 L186.81,198.75 L187.41,199.36 L188.00,199.97" fill="none" stroke="#e08638" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="46.00" cy="270.00" r="3.4" fill="#c9a227" stroke="#101712" stroke-width="1"/>
+<circle cx="46.21" cy="270.00" r="3.1" fill="#e08638" stroke="#101712" stroke-width="0.8"/>
+<circle cx="47.89" cy="270.00" r="3.1" fill="#e08638" stroke="#101712" stroke-width="0.8"/>
+<circle cx="51.10" cy="270.00" r="3.1" fill="#e08638" stroke="#101712" stroke-width="0.8"/>
+<circle cx="55.55" cy="270.00" r="3.1" fill="#e08638" stroke="#101712" stroke-width="0.8"/>
+<circle cx="60.83" cy="270.00" r="3.1" fill="#e08638" stroke="#101712" stroke-width="0.8"/>
+<circle cx="66.43" cy="270.00" r="3.1" fill="#e08638" stroke="#101712" stroke-width="0.8"/>
+<circle cx="71.84" cy="270.00" r="3.1" fill="#e08638" stroke="#101712" stroke-width="0.8"/>
+<circle cx="76.55" cy="270.00" r="3.1" fill="#e08638" stroke="#101712" stroke-width="0.8"/>
+<circle cx="80.12" cy="270.00" r="3.1" fill="#e08638" stroke="#101712" stroke-width="0.8"/>
+<circle cx="82.22" cy="270.00" r="3.1" fill="#e08638" stroke="#101712" stroke-width="0.8"/>
+<circle cx="82.72" cy="270.00" r="2.2" fill="#7aaf92" stroke="#101712" stroke-width="0.7"/>
+<circle cx="88.26" cy="270.00" r="2.2" fill="#7aaf92" stroke="#101712" stroke-width="0.7"/>
+<circle cx="100.88" cy="270.00" r="2.2" fill="#7aaf92" stroke="#101712" stroke-width="0.7"/>
+<circle cx="119.61" cy="270.00" r="2.2" fill="#7aaf92" stroke="#101712" stroke-width="0.7"/>
+<circle cx="143.05" cy="270.00" r="2.2" fill="#7aaf92" stroke="#101712" stroke-width="0.7"/>
+<circle cx="169.47" cy="270.00" r="2.2" fill="#7aaf92" stroke="#101712" stroke-width="0.7"/>
+<line x1="237.84" y1="108.00" x2="237.84" y2="270.00" stroke="#2c3d32" stroke-width="1"/>
+<rect x="237.84" y="108.00" width="53.14" height="162.00" fill="#7aaf92" fill-opacity="0.07"/>
+<line x1="290.98" y1="108.00" x2="290.98" y2="270.00" stroke="#2c3d32" stroke-width="1"/>
+<line x1="343.41" y1="108.00" x2="343.41" y2="270.00" stroke="#2c3d32" stroke-width="1"/>
+<rect x="343.41" y="108.00" width="52.31" height="162.00" fill="#7aaf92" fill-opacity="0.07"/>
+<line x1="395.72" y1="108.00" x2="395.72" y2="270.00" stroke="#2c3d32" stroke-width="1"/>
+<line x1="448.00" y1="108.00" x2="448.00" y2="270.00" stroke="#2c3d32" stroke-width="1"/>
+<path d="M222.00,204.13 L222.81,200.64 L223.62,197.04 L224.43,193.36 L225.24,189.61 L226.05,185.78 L226.86,181.90 L227.67,177.97 L228.48,174.01 L229.29,170.03 L230.10,166.04 L230.91,162.08 L231.72,158.14 L232.53,154.26 L233.34,150.45 L234.15,146.73 L234.96,143.14 L235.77,139.68 L236.58,136.38 L237.39,133.28 L238.20,130.38 L239.01,127.73 L239.82,125.33 L240.63,123.22 L241.44,121.41 L242.25,119.92 L243.06,118.79 L243.87,118.01 L244.68,117.62 L245.49,117.62 L246.30,118.02 L247.11,118.83 L247.92,120.06 L248.73,121.70 L249.54,123.76 L250.35,126.22 L251.16,129.08 L251.97,132.32 L252.78,135.92 L253.59,139.87 L254.40,144.13 L255.21,148.69 L256.02,153.50 L256.83,158.54 L257.64,163.77 L258.45,169.15 L259.26,174.64 L260.07,180.21 L260.88,185.81 L261.69,191.41 L262.50,196.96 L263.31,202.43 L264.12,207.79 L264.93,213.00 L265.74,218.03 L266.55,222.86 L267.36,227.46 L268.17,231.82 L268.98,235.93 L269.79,239.76 L270.60,243.32 L271.41,246.60 L272.22,249.60 L273.03,252.33 L273.84,254.80 L274.65,257.00 L275.46,258.97 L276.27,260.70 L277.08,262.21 L277.89,263.53 L278.70,264.66 L279.51,265.63 L280.32,266.46 L281.13,267.15 L281.94,267.72 L282.75,268.20 L283.56,268.59 L284.37,268.90 L285.18,269.15 L285.99,269.35 L286.80,269.51 L287.61,269.64 L288.42,269.73 L289.23,269.80 L290.04,269.86 L290.85,269.90 L291.66,269.93 L292.47,269.95 L293.28,269.97 L294.09,269.98 L294.90,269.98 L295.71,269.99 L296.52,269.99 L297.33,270.00 L298.14,270.00 L298.95,270.00 L299.76,270.00 L300.57,270.00 L301.38,270.00 L302.19,270.00 L303.00,270.00 L303.81,270.00 L304.62,270.00 L305.43,270.00 L306.24,270.00 L307.05,270.00 L307.86,270.00 L308.67,270.00 L309.48,270.00 L310.29,270.00 L311.10,270.00 L311.91,270.00 L312.72,270.00 L313.53,270.00 L314.34,270.00 L315.15,270.00 L315.96,270.00 L316.77,270.00 L317.58,270.00 L318.39,270.00 L319.20,270.00 L320.01,270.00 L320.82,270.00 L321.63,270.00 L322.44,270.00 L323.25,270.00 L324.06,270.00 L324.87,270.00 L325.68,270.00 L326.49,270.00 L327.30,270.00 L328.11,270.00 L328.92,270.00 L329.73,270.00 L330.54,270.00 L331.35,270.00 L332.16,270.00 L332.97,270.00 L333.78,270.00 L334.59,270.00 L335.41,270.00 L336.22,270.00 L337.03,270.00 L337.84,270.00 L338.65,270.00 L339.46,270.00 L340.27,270.00 L341.08,270.00 L341.89,270.00 L342.70,270.00 L343.51,270.00 L344.32,270.00 L345.13,270.00 L345.94,270.00 L346.75,270.00 L347.56,270.00 L348.37,270.00 L349.18,270.00 L349.99,270.00 L350.80,270.00 L351.61,270.00 L352.42,270.00 L353.23,270.00 L354.04,270.00 L354.85,270.00 L355.66,270.00 L356.47,270.00 L357.28,270.00 L358.09,270.00 L358.90,270.00 L359.71,270.00 L360.52,270.00 L361.33,270.00 L362.14,270.00 L362.95,270.00 L363.76,270.00 L364.57,270.00 L365.38,270.00 L366.19,270.00 L367.00,270.00 L367.81,270.00 L368.62,270.00 L369.43,270.00 L370.24,270.00 L371.05,270.00 L371.86,270.00 L372.67,270.00 L373.48,270.00 L374.29,270.00 L375.10,270.00 L375.91,270.00 L376.72,270.00 L377.53,270.00 L378.34,270.00 L379.15,270.00 L379.96,270.00 L380.77,270.00 L381.58,270.00 L382.39,270.00 L383.20,270.00 L384.01,270.00 L384.82,270.00 L385.63,270.00 L386.44,270.00 L387.25,270.00 L388.06,270.00 L388.87,270.00 L389.68,270.00 L390.49,270.00 L391.30,270.00 L392.11,270.00 L392.92,270.00 L393.73,270.00 L394.54,270.00 L395.35,270.00 L396.16,270.00 L396.97,270.00 L397.78,270.00 L398.59,270.00 L399.40,270.00 L400.21,270.00 L401.02,270.00 L401.83,270.00 L402.64,270.00 L403.45,270.00 L404.26,270.00 L405.07,270.00 L405.88,270.00 L406.69,270.00 L407.50,270.00 L408.31,270.00 L409.12,270.00 L409.93,270.00 L410.74,270.00 L411.55,270.00 L412.36,270.00 L413.17,270.00 L413.98,270.00 L414.79,270.00 L415.60,270.00 L416.41,270.00 L417.22,270.00 L418.03,270.00 L418.84,270.00 L419.65,270.00 L420.46,270.00 L421.27,270.00 L422.08,270.00 L422.89,270.00 L423.70,270.00 L424.51,270.00 L425.32,270.00 L426.13,270.00 L426.94,270.00 L427.75,270.00 L428.56,270.00 L429.37,270.00 L430.18,270.00 L430.99,270.00 L431.80,270.00 L432.61,270.00 L433.42,270.00 L434.23,270.00 L435.04,270.00 L435.85,270.00 L436.66,270.00 L437.47,270.00 L438.28,270.00 L439.09,270.00 L439.90,270.00 L440.71,270.00 L441.52,270.00 L442.33,270.00 L443.14,270.00 L443.95,270.00 L444.76,270.00 L445.57,270.00 L446.38,270.00 L447.19,270.00 L448.00,270.00" fill="none" stroke="#c9a227" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="264.41" y="122.00" text-anchor="middle" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">3</text>
+<text x="317.19" y="122.00" text-anchor="middle" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">4</text>
+<text x="369.56" y="122.00" text-anchor="middle" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">5</text>
+<text x="421.86" y="122.00" text-anchor="middle" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">6</text>
+<circle cx="223.87" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="228.83" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="232.65" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="235.40" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="237.12" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="237.84" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="237.84" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="241.53" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="248.58" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="256.75" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="264.63" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="271.61" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="277.49" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="282.26" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="285.94" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="288.60" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="290.27" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="290.98" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="290.98" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="294.57" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="301.47" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="309.50" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="317.27" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="324.17" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="330.01" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="334.74" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="338.40" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="341.05" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="342.71" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="343.41" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="343.41" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="346.99" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="353.86" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="361.86" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="369.61" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="376.50" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="382.33" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="387.05" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="390.72" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="393.36" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="395.02" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="395.72" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="395.72" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="399.29" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="406.16" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="414.15" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="421.90" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="428.79" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="434.61" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="439.34" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="443.00" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="445.64" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="447.30" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<circle cx="448.00" cy="270.00" r="1.8" fill="#7aaf92" stroke="#101712" stroke-width="0.6"/>
+<text x="137.17" y="114.00" text-anchor="start" fill="#e08638" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="12" font-weight="650" letter-spacing="0">1s1/2</text>
+<text x="311.08" y="154.00" text-anchor="start" fill="#c9a227" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="12" font-weight="650" letter-spacing="0">2p3/2</text>
+<text x="36.00" y="298.00" text-anchor="start" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">0</text>
+<text x="205.00" y="298.00" text-anchor="middle" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">0.019</text>
+<text x="116.00" y="314.00" text-anchor="middle" fill="#b7c9bc" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="11" font-weight="600" letter-spacing="0">element 1 zoom  |  a0</text>
+<text x="272.55" y="298.00" text-anchor="middle" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">0.1</text>
+<text x="343.38" y="298.00" text-anchor="middle" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">1</text>
+<text x="414.21" y="298.00" text-anchor="middle" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">10</text>
+<text x="448.00" y="298.00" text-anchor="end" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">30</text>
+<text x="335.00" y="314.00" text-anchor="middle" fill="#b7c9bc" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="11" font-weight="600" letter-spacing="0">elements 2-6, log r</text>
+<rect x="480" y="46" width="264" height="292" rx="10" fill="#18241e" stroke="#2c3d32"/>
+<text x="492.00" y="68.00" text-anchor="start" fill="#d5e0d4" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" letter-spacing="0">spectral p-convergence</text>
+<text x="492.00" y="86.00" text-anchor="start" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="12" font-weight="600" letter-spacing="0">1e-8 Ha floor</text>
+<rect x="524" y="108" width="204" height="160" rx="4" fill="#101712"/>
+<line x1="532.00" y1="134.05" x2="720.00" y2="134.05" stroke="#2c3d32" stroke-width="1"/>
+<text x="520.00" y="137.55" text-anchor="end" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">1e-2</text>
+<line x1="532.00" y1="174.03" x2="720.00" y2="174.03" stroke="#2c3d32" stroke-width="1"/>
+<text x="520.00" y="177.53" text-anchor="end" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">1e-4</text>
+<line x1="532.00" y1="214.01" x2="720.00" y2="214.01" stroke="#2c3d32" stroke-width="1"/>
+<text x="520.00" y="217.51" text-anchor="end" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">1e-6</text>
+<line x1="532.00" y1="253.98" x2="720.00" y2="253.98" stroke="#2c3d32" stroke-width="1"/>
+<text x="520.00" y="257.48" text-anchor="end" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">1e-8</text>
+<line x1="532.00" y1="253.98" x2="720.00" y2="253.98" stroke="#c9a227" stroke-width="1.4" stroke-dasharray="4 3"/>
+<path d="M532.00,124.06 L534.35,125.66 L536.70,127.26 L539.05,128.85 L541.40,130.45 L543.75,132.05 L546.10,133.65 L548.45,135.25 L550.80,136.85 L553.15,138.45 L555.50,140.05 L557.85,141.65 L560.20,143.25 L562.55,144.85 L564.90,146.44 L567.25,148.04 L569.60,149.64 L571.95,151.24 L574.30,152.84 L576.65,154.44 L579.00,156.04 L581.35,157.64 L583.70,159.24 L586.05,160.84 L588.40,162.44 L590.75,164.03 L593.10,165.63 L595.45,167.23 L597.80,168.83 L600.15,170.43 L602.50,172.03 L604.85,173.63 L607.20,175.23 L609.55,176.83 L611.90,178.43 L614.25,180.03 L616.60,181.62 L618.95,183.22 L621.30,184.82 L623.65,186.42 L626.00,188.02 L628.35,189.62 L630.70,191.22 L633.05,192.82 L635.40,194.42 L637.75,196.02 L640.10,197.62 L642.45,199.21 L644.80,200.81 L647.15,202.41 L649.50,204.01 L651.85,205.61 L654.20,207.21 L656.55,208.81 L658.90,210.41 L661.25,212.01 L663.60,213.61 L665.95,215.21 L668.30,216.80 L670.65,218.40 L673.00,220.00 L675.35,221.60 L677.70,223.20 L680.05,224.80 L682.40,226.40 L684.75,228.00 L687.10,229.60 L689.45,231.20 L691.80,232.79 L694.15,234.39 L696.50,235.99 L698.85,237.59 L701.20,239.19 L703.55,240.79 L705.90,242.39 L708.25,243.99 L710.60,245.59 L712.95,247.19 L715.30,248.79 L717.65,250.38 L720.00,251.98" fill="none" stroke="#e08638" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="569.60" y="128.50" text-anchor="start" fill="#e08638" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="11" font-weight="650" letter-spacing="0">spectral envelope</text>
+<text x="532.00" y="286.00" text-anchor="start" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">5</text>
+<text x="579.00" y="286.00" text-anchor="middle" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">10</text>
+<text x="626.00" y="286.00" text-anchor="middle" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">15</text>
+<text x="673.00" y="286.00" text-anchor="middle" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">20</text>
+<text x="720.00" y="286.00" text-anchor="end" fill="#b7c9bc" font-family="'JetBrains Mono', 'DejaVu Sans Mono', ui-monospace, monospace" font-size="11" font-weight="600" letter-spacing="0">25</text>
+<text x="626.00" y="314.00" text-anchor="middle" fill="#b7c9bc" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="11" font-weight="600" letter-spacing="0">p    |    |Delta E| / Ha</text>
+<text x="492.00" y="328.00" text-anchor="start" fill="#b7c9bc" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="11" font-weight="600" letter-spacing="0">Certik et al., CPC 297 (2024)</text>
+<rect x="90.84" y="352.00" width="161.20" height="30" rx="15" fill="#18241e" stroke="#2c3d32" stroke-width="1"/>
+<text x="171.44" y="372.00" text-anchor="middle" fill="#d5e0d4" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="12" font-weight="600" letter-spacing="0">Dirac &amp; Schroedinger</text>
+<rect x="260.04" y="352.00" width="161.20" height="30" rx="15" fill="#18241e" stroke="#2c3d32" stroke-width="1"/>
+<text x="340.64" y="372.00" text-anchor="middle" fill="#d5e0d4" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="12" font-weight="600" letter-spacing="0">GaussJacobiQuad O(n)</text>
+<rect x="429.24" y="352.00" width="147.28" height="30" rx="15" fill="#18241e" stroke="#2c3d32" stroke-width="1"/>
+<text x="502.88" y="372.00" text-anchor="middle" fill="#d5e0d4" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="12" font-weight="600" letter-spacing="0">rgsafemath 106-bit</text>
+<rect x="584.52" y="352.00" width="84.64" height="30" rx="15" fill="#18241e" stroke="#2c3d32" stroke-width="1"/>
+<text x="626.84" y="372.00" text-anchor="middle" fill="#d5e0d4" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="12" font-weight="600" letter-spacing="0">Z = 1..92</text>
+</svg>

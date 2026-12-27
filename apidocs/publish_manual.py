@@ -4,11 +4,10 @@ import json
 import re
 from html import escape, unescape
 from pathlib import Path
-from shutil import copyfile
 
 BASE = "https://atomic-solvers.github.io/featom/"
 ROOT = Path("html")
-IMAGE = BASE + "preview.png"
+IMAGE = BASE + "og-card.png"
 SOURCE = "https://github.com/atomic-solvers/featom"
 DESCRIPTION = (
     "Solve the radial Schrodinger and Dirac equations with finite elements. "
@@ -53,7 +52,7 @@ def metadata(title, url):
             "og:image": IMAGE,
             "og:image:width": "1200",
             "og:image:height": "630",
-            "og:image:alt": "Radial function sampled at finite element mesh nodes",
+            "og:image:alt": "featom radial finite elements for atomic structure calculations",
         }),
     ):
         for field, value in fields.items():
@@ -93,7 +92,8 @@ def publish():
     if not (ROOT / "index.html").is_file() or len(locations) < 2:
         raise ValueError("Missing the manual or the Fortran reference")
 
-    copyfile("images/preview.png", ROOT / "preview.png")
+    if not (ROOT / "og-card.png").is_file():
+        raise ValueError("Missing the share image")
     (ROOT / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
