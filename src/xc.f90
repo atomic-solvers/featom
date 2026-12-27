@@ -14,10 +14,13 @@ public get_Vxc_vwn, xc_pz, xc_pz2, xc_vwn2, xc_vwn3
 
 contains
 
-!> @brief This function calculates the LDA potential over a grid
-!> @param[in] n Size of the charge density array
-!> @param[in] rho(n) Charge density
-!> @param[in] relat If T
+!> @brief Evaluate the local exchange and correlation terms on a density grid.
+!> @param[in] n Number of grid points
+!> @param[in] rho Charge density at each grid point
+!> @param[in] relat Use relativistic exchange when true
+!> @param[in] c Speed of light for the relativistic correction
+!> @param[out] exc Exchange and correlation energy per electron at each point
+!> @param[out] Vxc Exchange and correlation potential at each point
 subroutine xc_vwn3(n, rho, relat, c, exc, Vxc)
 integer, intent(in) :: n ! size of the charge density array
 real(dp), intent(in) :: rho(n) ! charge density
