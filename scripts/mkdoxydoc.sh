@@ -27,15 +27,6 @@ extra = """<!-- doxyyoda:head-extra -->
 <link rel="icon" href="$relpath^favicon.svg" type="image/svg+xml"/>
 <link rel="icon" href="$relpath^favicon-48x48.png" type="image/png" sizes="48x48"/>
 <link rel="apple-touch-icon" href="$relpath^apple-touch-icon.png"/>
-<meta property="og:title" content="featom"/>
-<meta property="og:description" content="Radial finite element solvers for the Schrodinger and Dirac equations."/>
-<meta property="og:type" content="website"/>
-<meta property="og:url" content="https://atomic-solvers.github.io/featom/"/>
-<meta property="og:image" content="https://atomic-solvers.github.io/featom/og-card.png"/>
-<meta name="twitter:card" content="summary_large_image"/>
-<meta name="twitter:title" content="featom"/>
-<meta name="twitter:description" content="Radial finite element solvers for the Schrodinger and Dirac equations."/>
-<meta name="twitter:image" content="https://atomic-solvers.github.io/featom/og-card.png"/>
 """
 text = text.replace(marker, extra, 1)
 p.write_text(text)
@@ -77,6 +68,7 @@ cd ../
 doxygen apidocs/Doxygen-featom.cfg
 mkdir -p html/badges
 cp -a images/badges/. html/badges/
+python3 apidocs/publish_manual.py
 test -f html/index.html
 test -f html/featom-hero.svg
 test -f html/badges/antics-badge.svg
@@ -85,4 +77,4 @@ test -f html/badges/snapper-badge.svg
 test -f html/badges/ookcite-badge.svg
 grep -F -q 'data-token="5172993cd7f74675a9384d226aa77a98"' html/index.html
 grep -F -q 'https://snapper.turtletech.us/sembr.js' html/index.html
-python3 -m http.server --bind 0.0.0.0 8000 -d html
+python3 -m http.server --bind 127.0.0.1 8000 -d html

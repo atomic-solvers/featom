@@ -17,7 +17,7 @@ been used for the Dirac equation, which eliminates spurious states.
 Detailed description of methods, convergence studies and implementation details
 may be found in the following article:
 
-> Čertík, Ondřej, et al. High-Order Finite Element Method for Atomic Structure Calculations. Computer Physics Communications, Volume 297, 2024, ISSN 0010-4655. https://www.sciencedirect.com/science/article/pii/S001046552300396X, http://arxiv.org/abs/2307.05856.
+> Čertík, Ondřej, et al. High-Order Finite Element Method for Atomic Structure Calculations. Computer Physics Communications, 297 (2024), 109051. DOI 10.1016/j.cpc.2023.109051. [Open manuscript](https://arxiv.org/abs/2307.05856).
 
 ## Accuracy
 
@@ -31,7 +31,7 @@ The converged nonrelativistic and relativistic results agree with
 1e-8 Ha accuracy, and with the NIST benchmarks to the stated accuracy of those
 benchmarks (2e-6 Ha in eigenvalues and 1e-6 Ha in total energies).
 
-http://physics.nist.gov/PhysRefData/DFTdata/Tables/ptable.html
+See the [NIST atomic reference data](https://www.nist.gov/pml/atomic-reference-data-electronic-structure-calculations) for the benchmark values.
 
 The accuracy is on par with [dftatom](https://github.com/certik/dftatom/) and
 uses significantly less computationally expensive routines.
@@ -128,7 +128,11 @@ HighOrderQuadrature    testHighOrderQuadrature
 
 ## Documentation
 
-The API documentation is [Doxygen](https://www.doxygen.nl/index.html) with [doxyYoda](https://github.com/HaoZeke/doxyYoda) v0.3.1.
+The [Fortran reference](https://atomic-solvers.github.io/featom/) includes
+the source listings and a search box. To build a local copy with
+[Doxygen](https://www.doxygen.nl/index.html) and
+[doxyYoda](https://github.com/HaoZeke/doxyYoda) v0.3.1, run the following
+command from the project directory.
 
 ```bash
 bash scripts/mkdoxydoc.sh

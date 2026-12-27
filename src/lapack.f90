@@ -8,7 +8,8 @@
 !> it will be consistent. (If for example all double precision is promoted to
 !> quadruple precision, it will be promoted both in LAPACK and here.)
 !>
-!> The remaining documentation is taken from [LAPACK](http://www.netlib.org/lapack/explore-html/index.html) and can be augmented by the [quick reference guide](https://www.maths.tcd.ie/~domijank/lapack.pdf)
+!> For the routine specifications, see the [LAPACK reference](https://www.netlib.org/lapack/explore-html/).
+!> The [LAPACK Users' Guide](https://www.netlib.org/lapack/lug/) explains how to select a routine.
 module lapack
 implicit none
 

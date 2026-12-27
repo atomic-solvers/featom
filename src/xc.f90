@@ -1,7 +1,7 @@
 !> @brief This module contains exchange and correlation potentials
 !> @details Currently supported:
 !>   - LDA exchange (VWN: Vosko, Wilk & Nusair)
-!>     - [S. H. Vosko, L. Wilk, and M. Nusair, Can. J. Phys. 58, 1200 (1980)](https://cdnsciencepub.com/doi/10.1139/p80-159) (doi: 10.1139/p80-159)
+!>     - [S. H. Vosko, L. Wilk, and M. Nusair, Can. J. Phys. 58, 1200 (1980)](https://openalex.org/works/W2038533471) (doi: 10.1139/p80-159)
 !>   - LDA correlation (PZ: Perdew & Zunger)
 !>     - [J. P. Perdew and A. Zunger, Phys. Rev. B 23, 5048 (1981)](https://journals.aps.org/prb/abstract/10.1103/PhysRevB.23.5048) (doi: 10.1103/PhysRevB.23.5048)
 module xc
