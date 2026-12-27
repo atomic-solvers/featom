@@ -1,6 +1,6 @@
 # To use:
 #
-#   $ micromamba env create -f environment.yml  # `micromamba` works too for this command
+#   $ micromamba create -f environment.yml
 #   $ micromamba activate fe
 #
 name: fe
@@ -14,9 +14,11 @@ dependencies:
   - pkg-config
   - openblas
   - meson
-  - openmp 
+  - openmp
   - ninja
   - cmake
+  - liblapacke
+  - rust
   # Documentation
-  - doxygen==1.9.1 # for doxyYoda
+  - doxygen>=1.17 # for doxyYoda v0.3.1
   - graphviz # for dot
