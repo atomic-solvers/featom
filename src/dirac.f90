@@ -75,10 +75,11 @@ H_cur => H
 geom_use => geom
 
 call tabulate_phih_dphih(xin, xiq, phihq, dphihq)
-if (-1 >= Lmin .and. -1 <= Lmax .and. alpha_j(-1) > -1.0_dp) then
-    call tabulate_phih(xin, xiq_gj(:, -1), phihq_m1)
-else
-    phihq_m1 = phihq
+phihq_m1 = phihq
+if (-1 >= Lmin .and. -1 <= Lmax) then
+    if (alpha_j(-1) > -1.0_dp) then
+        call tabulate_phih(xin, xiq_gj(:, -1), phihq_m1)
+    end if
 end if
 
 eimax_k = 0
@@ -102,15 +103,28 @@ do k_abs = 1, Kmax
     if (has_neg) eimax_neg = eimax_k(-k_abs)
     if (has_pos) eimax_pos = eimax_k(k_abs)
     if (eimax_neg <= 0 .and. eimax_pos <= 0) cycle
-    if (has_neg) then
+    if (eimax_neg > 0) then
         kap_rep = -k_abs
     else
         kap_rep = k_abs
+    end if
+    if (eimax_neg > 0 .and. eimax_pos > 0) then
+        if (abs(alpha(-k_abs) - alpha(k_abs)) > 1.0e-15_dp .or. &
+                abs(alpha_j(-k_abs) - alpha_j(k_abs)) > 1.0e-15_dp) then
+            error stop "solve_dirac_eigenproblem: asymmetric +/-kappa alpha parameters"
+        end if
+        if (alpha_j(-k_abs) > -1.0_dp) then
+            if (maxval(abs(xiq_gj(:, -k_abs) - xiq_gj(:, k_abs))) > 1.0e-14_dp .or. &
+                    maxval(abs(wtq_gj(:, -k_abs) - wtq_gj(:, k_abs))) > 1.0e-14_dp) then
+                error stop "solve_dirac_eigenproblem: asymmetric +/-kappa Gauss-Jacobi rules"
+            end if
+        end if
     end if
     aj = alpha_j(kap_rep)
     ak = alpha(kap_rep)
     reuse_leg = aj <= -1.0_dp .and. have_leg .and. abs(ak - leg_alpha) <= 1.0e-15_dp
     if (reuse_leg) then
+        xq1(:, 1) = xq(:, 1)
         S11 = S11_leg
         L11 = L11_leg
         d_scale = d_leg
@@ -298,10 +312,15 @@ allocate(xiq_gj(Nq, Lmin:Lmax), wtq_gj(Nq, Lmin:Lmax))
 do kappa = Lmin, Lmax
     if (kappa == 0) cycle
     if (alpha_j(kappa) > -1.0_dp) then
-        if (kappa > 0 .and. -kappa >= Lmin &
-                .and. abs(alpha_j(kappa) - alpha_j(-kappa)) <= 1.0e-15_dp) then
-            xiq_gj(:, kappa) = xiq_gj(:, -kappa)
-            wtq_gj(:, kappa) = wtq_gj(:, -kappa)
+        if (kappa > 0 .and. -kappa >= Lmin) then
+            if (alpha_j(-kappa) > -1.0_dp .and. &
+                    abs(alpha_j(kappa) - alpha_j(-kappa)) <= 1.0e-15_dp) then
+                xiq_gj(:, kappa) = xiq_gj(:, -kappa)
+                wtq_gj(:, kappa) = wtq_gj(:, -kappa)
+            else
+                call gauss_jacobi_rule(Nq, 0.0_dp, alpha_j(kappa), &
+                    xiq_gj(:, kappa), wtq_gj(:, kappa))
+            end if
         else
             call gauss_jacobi_rule(Nq, 0.0_dp, alpha_j(kappa), &
                 xiq_gj(:, kappa), wtq_gj(:, kappa))
@@ -498,13 +517,15 @@ contains
     end do
     if (.not. (size(eng) == idx)) error stop 'Size mismatch in energy array'
     cur_scf_err = maxval(abs(eng - prev_eng))
-    if (.not. refine_active) then
+    if (.not. refine_active .and. iter >= 2) then
         if (eps <= 1.0e-6_dp) then
-            if (cur_scf_err < min(1.0e-6_dp, max(5.0e-8_dp, 50.0_dp*eps)) &
-                    .or. (cur_scf_err < 1.0e-6_dp .and. cur_scf_err > prev_scf_err) &
-                    .or. (eps < 1.0e-6_dp .and. iter >= 18)) then
+            if (cur_scf_err < max(1.0e-6_dp, 100.0_dp*eps) &
+                    .or. (cur_scf_err < 1.0e-5_dp .and. cur_scf_err > prev_scf_err) &
+                    .or. iter >= 18) then
                 refine_active = .true.
             end if
+        else if (iter >= 25) then
+            refine_active = .true.
         end if
     end if
     prev_scf_err = cur_scf_err

@@ -98,6 +98,7 @@ test_array = [#
   ['XC', 'testXC', 'test_xc.f90'],
   ['PoissonGreen', 'testPoissonGreen', 'test_poisson_green.f90'],
   ['HighOrderQuadrature', 'testHighOrderQuadrature', 'test_high_order_quadrature.f90'],
+  ['FeBarycentric', 'testFeBarycentric', 'test_fe_barycentric.f90'],
              ]
 # meson test runs these concurrently. CI links the pthread OpenBLAS
 # (libopenblas-dev), which starts one thread per core in every process,

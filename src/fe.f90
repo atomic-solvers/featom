@@ -539,11 +539,14 @@ real(dp), allocatable :: Bscal(:, :), Ke_s(:, :), Ke_kin(:, :), Ke_cent(:, :)
 Nb = maxval(ib)
 p1 = geom%p1
 Nq = geom%Nq
+if (kappa_abs <= 0) error stop "assemble_radial_dirac_setup_cached: kappa_abs must be > 0"
+if (present(K_kin_out) .neqv. present(K_cent_out)) &
+    error stop "assemble_radial_dirac_setup_cached: K_kin_out and K_cent_out must both be present or both absent"
 kappa = -kappa_abs
 c2 = c*c
 cent11 = c2*(kappa*(kappa + 1) - geom%alpha*(geom%alpha - 1))
 cent22 = c2*(kappa*(kappa - 1) - geom%alpha*(geom%alpha - 1))
-save_kc = present(K_kin_out) .and. present(K_cent_out)
+save_kc = present(K_kin_out)
 S11 = 0
 H0_11_neg = 0
 H0_22_neg = 0

@@ -125,10 +125,16 @@ contains
         do kappa = Lmin2, Lmax
             if (kappa == 0) cycle
             if (alpha_j(kappa) > -1) then
-                if (kappa > 0 .and. -kappa >= Lmin2 &
-                        .and. abs(alpha_j(kappa) - alpha_j(-kappa)) <= 1.0e-15_dp) then
-                    xiq_gj(:, kappa) = xiq_gj(:, -kappa)
-                    wtq_gj(:, kappa) = wtq_gj(:, -kappa)
+                if (kappa > 0 .and. -kappa >= max(Lmin, Lmin2)) then
+                    if (alpha_j(-kappa) > -1 .and. &
+                            abs(alpha_j(kappa) - alpha_j(-kappa)) <= 1.0e-15_dp) then
+                        xiq_gj(:, kappa) = xiq_gj(:, -kappa)
+                        wtq_gj(:, kappa) = wtq_gj(:, -kappa)
+                    else
+                        call gauss_jacobi_rule(Nq, 0.0_dp, alpha_j(kappa), xiq1, wtq1)
+                        xiq_gj(:, kappa) = xiq1
+                        wtq_gj(:, kappa) = wtq1
+                    end if
                 else
                     call gauss_jacobi_rule(Nq, 0.0_dp, alpha_j(kappa), xiq1, wtq1)
                     xiq_gj(:, kappa) = xiq1

@@ -485,7 +485,7 @@ real(dp), intent(in) :: xiq(:), wtq(:), xiq2(:)
 real(dp), intent(out) :: P_mat(:,:)
 integer :: nq, nq2, p1, j, info
 real(dp) :: xin(p+1), jac
-real(dp), allocatable :: phihq(:,:), phihq2(:,:), A(:,:), R(:,:), X(:,:), &
+real(dp), allocatable :: phihq(:,:), phihq2(:,:), A(:,:), X(:,:), &
     Bscal(:,:)
 integer, allocatable :: ipiv(:)
 
@@ -503,14 +503,13 @@ allocate(phihq(nq, p1), phihq2(nq2, p1))
 call tabulate_phih(xin, xiq, phihq)
 call tabulate_phih(xin, xiq2, phihq2)
 jac = (xe(2) - xe(1))/2
-allocate(A(p1, p1), R(p1, nq), X(p1, nq), ipiv(p1), Bscal(nq, p1))
+allocate(A(p1, p1), X(p1, nq), ipiv(p1), Bscal(nq, p1))
 do j = 1, p1
     Bscal(:, j) = wtq*jac*phihq(:, j)
-    R(j, :) = Bscal(:, j)
+    X(j, :) = Bscal(:, j)
 end do
 call dgemm('T', 'N', p1, p1, nq, 1.0_dp, phihq, nq, Bscal, nq, 0.0_dp, A, p1)
 call solve_sym_setup(A, ipiv)
-X = R
 call dsytrs('L', p1, nq, A, p1, ipiv, X, p1, info)
 if (info /= 0) error stop "proj_fn_setup: dsytrs failed"
 call dgemm('N', 'N', nq2, nq, p1, 1.0_dp, phihq2, nq2, X, p1, 0.0_dp, &
@@ -732,7 +731,7 @@ do j = 1, p1
         if (k == j) cycle
         prod = prod*(2.0_dp*(xin(j) - xin(k)))
     end do
-    if (abs(prod) < 1.0e-100_dp .or. abs(prod) > 1.0e100_dp) then
+    if (.not. (abs(prod) >= 1.0e-100_dp .and. abs(prod) <= 1.0e100_dp)) then
         direct_ok = .false.
         exit
     end if
@@ -767,6 +766,7 @@ real(dp) :: w(size(xin)), t(size(xin))
 
 nq = size(xiq)
 p1 = size(xin)
+if (p1 < 1) error stop "tabulate_phih: empty xin"
 if (size(phihq, 1) /= nq .or. size(phihq, 2) /= p1) &
     error stop "tabulate_phih: phihq shape"
 if (p1 == 1) then
@@ -818,6 +818,7 @@ real(dp) :: w(size(xin)), t(size(xin)), u(size(xin))
 
 nq = size(xiq)
 p1 = size(xin)
+if (p1 < 1) error stop "tabulate_phih_dphih: empty xin"
 if (size(phihq, 1) /= nq .or. size(phihq, 2) /= p1 .or. &
         size(dphihq, 1) /= nq .or. size(dphihq, 2) /= p1) &
     error stop "tabulate_phih_dphih: shape"
