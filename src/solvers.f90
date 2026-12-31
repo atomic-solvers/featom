@@ -1,7 +1,7 @@
 module solvers
 use types, only: dp
 use lapack, only: dlamch, dsysv, dsyevx, dsytrf, dsytrs, dsyevr, dpotrf, &
-    dtrsm, dsygst, dsymm, dsymv, dsbmv, dpbtrf, dpbtrs, dgbtrf, dgbtrs, &
+    dtrsm, dsygst, dsymm, dsbmv, dpbtrf, dpbtrs, dgbtrf, dgbtrs, &
     dsygv
 use rgsafemath, only: sym_gev_subset_refine_block2
 implicit none
@@ -240,15 +240,17 @@ subroutine solve_dirac_irange_factored(H, S11, L11, d_scale, eimin, eimax, lam, 
 ! Eigenvectors are S-normalized, matching dsygvd(1, 'V', 'L', ...).
 ! When refine_iters > 0, a fast banded (or DSYMM) screen returns if every
 ! equilibrated residual is already below 1e-10. An optional kd_band then runs
-! interleaved banded RQI. sym_gev_subset_refine_block2 is the certified fallback.
+! interleaved banded RQI (requires full symmetric storage of H and S11).
+! sym_gev_subset_refine_block2 is the certified fallback.
 real(dp), intent(in) :: H(:,:), S11(:,:), L11(:,:), d_scale(:)
 integer, intent(in) :: eimin, eimax
 real(dp), intent(out) :: lam(:), D(:,:)
 integer, intent(in), optional :: refine_iters, kd_band
 integer :: nb, n, m_req, m, info, lwork, i, j, n_ref, iters_used, ierr
 integer :: k, kd_use, info_rqi
-logical :: use_band
+logical :: use_band, rqi_ok
 real(dp) :: abstol, work_query(1), max_rel_res, rel_old, rel_new, lam_try, bnorm_k
+real(dp) :: ortho_err
 integer, allocatable :: iwork(:), ifail(:), ipiv_gb(:)
 real(dp), allocatable :: A(:,:), work(:), w(:), Y1(:,:), Y2(:,:)
 real(dp), allocatable :: weyl_b(:), kato_b(:)
@@ -289,9 +291,16 @@ call dtrsm('R', 'L', 'T', 'N', nb, nb, 1.0_dp, L11, nb, A(nb+1, 1), n)
 
 ! Use DSYEVX (bisection + inverse iteration) rather than DSYEVR (MRRR) because
 ! the shifted squared Dirac operator is indefinite with extreme dynamic range
-! (~10^16 kinetic ceiling vs ~10^4..10^8 bound states). abstol = 1e-7 avoids
-! excess bisection while the double-double Rayleigh quotient restores full precision.
-abstol = 1.0e-7_dp
+! (~10^16 kinetic ceiling vs ~10^4..10^8 bound states). When refining (n_ref > 0),
+! abstol = 1e-7 avoids excess bisection while the double-double Rayleigh quotient
+! restores full precision; for n_ref <= 0 keep full bisection accuracy.
+n_ref = 2
+if (present(refine_iters)) n_ref = refine_iters
+if (n_ref > 0) then
+    abstol = 1.0e-7_dp
+else
+    abstol = 2*dlamch('S')
+end if
 allocate(w(n), iwork(5*n), ifail(n))
 lwork = -1
 m = 0
@@ -321,8 +330,6 @@ end do
 
 ! Residual screen, optional interleaved banded RQI, then certified refinement.
 ! B = blkdiag(S11, S11). refine_iters=0 keeps the equilibrated DSYEVX pairs.
-n_ref = 2
-if (present(refine_iters)) n_ref = refine_iters
 lam(1:m) = w(1:m)
 deallocate(A, work, w, Y1, Y2, iwork, ifail)
 if (n_ref <= 0) return
@@ -340,13 +347,17 @@ if (use_band) then
         call dirac_band_hx(H, D(:, k), kd_band, HX(:, k), lam_try)
         call dirac_apply_b_band(S11_b, kd_band, D(:, k), BX(:, k))
         bnorm_k = dd_dot(D(:, k), BX(:, k))
-        if (bnorm_k > 0.0_dp) lam(k) = lam_try / bnorm_k
+        if (bnorm_k > 0.0_dp .and. bnorm_k < huge(1.0_dp)) lam(k) = lam_try / bnorm_k
         rel_res(k) = equil_rel_res(HX(:, k), BX(:, k), lam(k), d_scale)
     end do
 else
     call dsymm('L', 'L', n, m, 1.0_dp, H, n, D, n, 0.0_dp, HX, n)
     call apply_block_s(S11, D(:, 1:m), BX)
     do k = 1, m
+        bnorm_k = dd_dot(D(:, k), BX(:, k))
+        if (bnorm_k > 0.0_dp .and. bnorm_k < huge(1.0_dp)) then
+            lam(k) = dd_dot(D(:, k), HX(:, k)) / bnorm_k
+        end if
         rel_res(k) = equil_rel_res(HX(:, k), BX(:, k), lam(k), d_scale)
     end do
 end if
@@ -362,7 +373,9 @@ if (use_band) then
             BX(:, k), 1.0e-10_dp, .true., GB, ipiv_gb, y, by, hx_try, &
             lam_try, rel_new, info_rqi)
         if (info_rqi /= 0) cycle
-        if (rel_new <= rel_old) then
+        if (rel_new <= rel_old &
+                .and. abs(dot_product(y, BX(:, k))) > 0.5_dp &
+                .and. abs(lam_try - lam(k)) <= 0.5_dp*max(abs(lam(k)), 1.0_dp)) then
             D(:, k) = y
             BX(:, k) = by
             HX(:, k) = hx_try
@@ -370,7 +383,26 @@ if (use_band) then
             rel_res(k) = rel_new
         end if
     end do
-    if (all(rel_res < 1.0e-9_dp)) return
+    if (all(rel_res < 1.0e-9_dp)) then
+        rqi_ok = .true.
+        do k = 2, m
+            if (.not. (lam(k) >= lam(k - 1))) rqi_ok = .false.
+        end do
+        if (rqi_ok) then
+            ortho_err = 0.0_dp
+            do j = 1, m
+                do i = 1, j
+                    if (i == j) then
+                        ortho_err = max(ortho_err, abs(dot_product(D(:, i), BX(:, j)) - 1.0_dp))
+                    else
+                        ortho_err = max(ortho_err, abs(dot_product(D(:, i), BX(:, j))))
+                    end if
+                end do
+            end do
+            if (.not. (ortho_err < 1.0e-6_dp)) rqi_ok = .false.
+        end if
+        if (rqi_ok) return
+    end if
 end if
 
 allocate(weyl_b(m), kato_b(m))
@@ -436,6 +468,7 @@ type(dirac_band_cache_t), intent(inout) :: cache
 real(dp), intent(in) :: S11(:, :)
 integer, intent(in) :: nb, p_band, m_req
 integer :: kd
+real(dp), allocatable :: S11_b_new(:, :)
 kd = 2*p_band + 1
 if (cache%nb /= nb .or. cache%p_band /= p_band .or. cache%m_cap < m_req) then
     if (allocated(cache%S11_b)) deallocate(cache%S11_b)
@@ -455,9 +488,14 @@ if (cache%nb /= nb .or. cache%p_band /= p_band .or. cache%m_cap < m_req) then
     cache%sigma = 0.0_dp
     cache%w = 0.0_dp
 end if
+allocate(S11_b_new(p_band + 1, nb))
+call pack_sym_band(S11, p_band, S11_b_new)
 if (.not. cache%has_s11_b) then
-    call pack_sym_band(S11, p_band, cache%S11_b)
+    cache%S11_b = S11_b_new
     cache%has_s11_b = .true.
+else if (.not. all(cache%S11_b == S11_b_new)) then
+    cache%S11_b = S11_b_new
+    cache%has_fac = .false.
 end if
 end subroutine
 
@@ -475,14 +513,13 @@ real(dp), intent(inout) :: X(:, :)
 logical, intent(in) :: has_guess
 real(dp), intent(in), optional :: tol
 type(eig_band_cache_t), intent(inout), optional :: cache
-integer :: n, ldab, ldgb, k, step, reshift, info_fac, info_trs, info_rr, lrr
-integer :: neg_count
+integer :: n, ldab, ldgb, k, i_o, j_o, step, reshift, info_fac, info_trs, info_rr, lrr
 integer, allocatable :: ipiv_loc(:)
 real(dp) :: tol_use, tol_floor, tol_accept, norm_ab, sigma, muk, ynrm, rel
 real(dp) :: res_prev, res_now, rel_now, rel_best, rel_prev_b
-real(dp) :: aproj, denom, res_m, delta_in, gap_m
+real(dp) :: aproj, denom, res_m, ortho_err
 real(dp) :: a_dummy(1), b_dummy(1), rr_query(1)
-logical :: need_dense, accept, col_ok, use_cache, inertia_ok
+logical :: need_dense, accept, col_ok, use_cache, inertia_ok, early_ok
 real(dp), allocatable :: lam_old(:), mu(:), X_old(:, :), HX(:, :), rel_res(:)
 real(dp), allocatable :: Y(:, :), HY(:, :), yv(:), hyk(:), rk(:), delta(:)
 real(dp), allocatable :: y_best(:), hy_best(:)
@@ -514,6 +551,13 @@ allocate(lam_old(m_req), mu(m_req), X_old(n, m_req), HX(n, m_req), rel_res(m_req
 lam_old = lam(1:m_req)
 X_old = X(:, 1:m_req)
 do k = 1, m_req
+    ynrm = norm2(X_old(:, k))
+    if (.not. (ynrm > 0.0_dp .and. ynrm < huge(1.0_dp))) then
+        if (use_cache) cache%has_fac = .false.
+        call solve_band_dense_fallback(AB, kd, n, m_req, lam, X)
+        return
+    end if
+    X_old(:, k) = X_old(:, k) / ynrm
     call dsbmv('L', n, kd, 1.0_dp, AB, ldab, X_old(:, k), 1, 0.0_dp, &
         HX(:, k), 1)
     mu(k) = dot_product(X_old(:, k), HX(:, k))
@@ -521,12 +565,31 @@ do k = 1, m_req
     rel_res(k) = norm2(HX(:, k) - mu(k)*X_old(:, k)) / denom
 end do
 if (all(rel_res < tol_use)) then
-    res_m = norm2(HX(:, m_req) - mu(m_req)*X_old(:, m_req))
-    call check_lowest_inertia(mu, res_m, inertia_ok)
-    if (inertia_ok) then
-        lam(1:m_req) = mu
-        return
+    early_ok = .true.
+    do k = 2, m_req
+        if (.not. (mu(k) >= mu(k - 1))) early_ok = .false.
+    end do
+    if (early_ok) then
+        ortho_err = 0.0_dp
+        do j_o = 2, m_req
+            do i_o = 1, j_o - 1
+                ortho_err = max(ortho_err, abs(dot_product(X_old(:, i_o), X_old(:, j_o))))
+            end do
+        end do
+        if (.not. (ortho_err < 1.0e-6_dp)) early_ok = .false.
     end if
+    if (early_ok) then
+        res_m = norm2(HX(:, m_req) - mu(m_req)*X_old(:, m_req))
+        call check_lowest_inertia(mu, res_m, inertia_ok)
+        if (inertia_ok) then
+            lam(1:m_req) = mu
+            X(:, 1:m_req) = X_old
+            return
+        end if
+    end if
+    if (use_cache) cache%has_fac = .false.
+    call solve_band_dense_fallback(AB, kd, n, m_req, lam, X)
+    return
 end if
 if (.not. all(rel_res <= 0.1_dp)) then
     if (use_cache) cache%has_fac = .false.
@@ -622,6 +685,7 @@ do k = 1, m_req
             sigma = muk
         end if
         if (use_cache) then
+            cache%has_fac(k) = .false.
             call pack_and_factor_into(sigma, cache%GB(:, :, k), &
                 cache%ipiv(:, k), info_fac)
             if (info_fac /= 0) then
@@ -630,11 +694,9 @@ do k = 1, m_req
                     cache%ipiv(:, k), info_fac)
             end if
             if (info_fac /= 0) then
-                cache%has_fac(k) = .false.
                 need_dense = .true.
                 exit
             end if
-            cache%has_fac(k) = .true.
             cache%sigma(k) = sigma
         else
             call pack_and_factor_into(sigma, GB_loc, ipiv_loc, info_fac)
@@ -667,7 +729,10 @@ do k = 1, m_req
                 exit
             end if
             yv = yv/ynrm
-            if (use_cache .and. step == 1) cache%w(:, k) = yv
+            if (use_cache .and. step == 1) then
+                cache%w(:, k) = yv
+                cache%has_fac(k) = .true.
+            end if
             call dsbmv('L', n, kd, 1.0_dp, AB, ldab, yv, 1, 0.0_dp, hyk, 1)
             muk = dot_product(yv, hyk)
             denom = max(norm2(hyk), abs(muk), 1.0e-12_dp*norm_ab, 1.0_dp)
@@ -684,6 +749,7 @@ do k = 1, m_req
     HY(:, k) = hyk
 end do
 if (need_dense) then
+    if (use_cache) cache%has_fac = .false.
     call solve_band_dense_fallback(AB, kd, n, m_req, lam, X)
     return
 end if
@@ -708,6 +774,7 @@ allocate(rr_work(lrr))
 call dsygv(1, 'V', 'L', m_req, H_sub, m_req, S_sub, m_req, lam_new, &
     rr_work, lrr, info_rr)
 if (info_rr /= 0) then
+    if (use_cache) cache%has_fac = .false.
     call solve_band_dense_fallback(AB, kd, n, m_req, lam, X)
     return
 end if
@@ -746,9 +813,10 @@ subroutine check_lowest_inertia(eigs, res_top, ok_out)
 ! of AB lie strictly below eigs(m_req) - delta, proving no lower root was skipped.
 real(dp), intent(in) :: eigs(:), res_top
 logical, intent(out) :: ok_out
-real(dp) :: sigma_chk, piv_tol, d_piv, inv_d, v_col, f_mul
-real(dp) :: Lmat(kd + 1, n)
-integer :: j, c, r, m_bw
+real(dp) :: delta_in, gap_m, sigma_chk, piv_tol, d_piv, inv_d, v_col, f_mul
+real(dp) :: upd_term, upd_val
+real(dp), allocatable :: Lmat(:, :), scale_row(:)
+integer :: j, c, r, m_bw, neg_count
 ok_out = .false.
 delta_in = max(1.0e-5_dp*max(abs(eigs(m_req)), 1.0e-3_dp), 100.0_dp*res_top)
 if (m_req > 1) then
@@ -758,14 +826,16 @@ if (m_req > 1) then
 end if
 if (.not. (delta_in > 10.0_dp*res_top)) return
 sigma_chk = eigs(m_req) - delta_in
+allocate(Lmat(kd + 1, n), scale_row(n))
 Lmat = AB(1:kd + 1, 1:n)
 do j = 1, n
     Lmat(1, j) = Lmat(1, j) - sigma_chk
+    scale_row(j) = max(abs(Lmat(1, j)), 1.0_dp)
 end do
-piv_tol = 1.0e-12_dp*norm_ab
 neg_count = 0
 do j = 1, n
     d_piv = Lmat(1, j)
+    piv_tol = 1.0e-11_dp*scale_row(j)
     if (.not. (abs(d_piv) > piv_tol) .or. .not. (abs(d_piv) < huge(1.0_dp))) return
     if (d_piv < 0.0_dp) then
         neg_count = neg_count + 1
@@ -778,8 +848,14 @@ do j = 1, n
         v_col = Lmat(1 + c, j)
         if (abs(v_col) <= tiny(1.0_dp)) cycle
         f_mul = v_col*inv_d
+        if (.not. (abs(f_mul) <= 1.0e6_dp)) return
         do r = c, m_bw
-            Lmat(1 + r - c, j + c) = Lmat(1 + r - c, j + c) - f_mul*Lmat(1 + r, j)
+            upd_term = f_mul*Lmat(1 + r, j)
+            upd_val = Lmat(1 + r - c, j + c) - upd_term
+            Lmat(1 + r - c, j + c) = upd_val
+            if (r == c) then
+                scale_row(j + c) = max(scale_row(j + c), abs(upd_val), abs(upd_term))
+            end if
         end do
     end do
 end do
@@ -873,6 +949,7 @@ end subroutine
 subroutine solve_dirac_band_warm(H, S11, d_scale, p_band, m_req, lam, D, &
         refine_flag, converged, cache)
 ! Warm sweep for the shifted Dirac pencil H c = lam diag(S11, S11) c.
+! Requires full symmetric storage of H and S11.
 ! Uses banded S11 (DSBMV), unit-stride banded H*x, exact Rayleigh-quotient
 ! shifts, per-column early skip, and frozen-factor Olsen defect correction
 ! when cache is supplied. On failure lam and D are left unchanged.
@@ -882,11 +959,11 @@ real(dp), intent(inout) :: lam(:), D(:, :)
 logical, intent(in) :: refine_flag
 logical, intent(out) :: converged
 type(dirac_band_cache_t), intent(inout), optional :: cache
-integer :: nb, n, k, i, kd, ldgb, step, info, lrr
+integer :: nb, n, k, i, i_o, j_o, kd, ldgb, step, info, lrr
 integer, allocatable :: ipiv_loc(:)
-logical :: use_cache, col_ok, inertia_ok
+logical :: use_cache, col_ok, inertia_ok, early_ok
 real(dp) :: tol_col, tol_floor, tol_res, rel, rel_m, muk, rel_prev, rel_now, rel_best
-real(dp) :: aproj, bnorm, inv, denom
+real(dp) :: aproj, bnorm, inv, denom, ortho_err
 real(dp) :: a_dummy(1), b_dummy(1), rr_query(1)
 real(dp), allocatable :: lam_old(:), mu(:), D_old(:, :), HX(:, :), BX_old(:, :)
 real(dp), allocatable :: rel_res(:), Y(:, :), BY(:, :), HY(:, :)
@@ -918,28 +995,56 @@ allocate(lam_old(m_req), mu(m_req), D_old(n, m_req), HX(n, m_req), &
 lam_old = lam(1:m_req)
 D_old = D(:, 1:m_req)
 do k = 1, m_req
-    call dirac_band_hx_fast(H, D_old(:, k), p_band, HX(:, k))
-    mu(k) = dot_product(D_old(:, k), HX(:, k))
     if (use_cache) then
         call dirac_apply_b_band(cache%S11_b, p_band, D_old(:, k), BX_old(:, k))
     else
         call dirac_apply_b_band(S11_b_loc, p_band, D_old(:, k), BX_old(:, k))
     end if
+    bnorm = dd_dot(D_old(:, k), BX_old(:, k))
+    if (.not. (bnorm > 0.0_dp .and. bnorm < huge(1.0_dp))) then
+        if (use_cache) cache%has_fac = .false.
+        return
+    end if
+    inv = 1.0_dp / sqrt(bnorm)
+    D_old(:, k) = inv * D_old(:, k)
+    BX_old(:, k) = inv * BX_old(:, k)
+    call dirac_band_hx_fast(H, D_old(:, k), p_band, HX(:, k))
+    mu(k) = dot_product(D_old(:, k), HX(:, k))
     rel_res(k) = equil_rel_res(HX(:, k), BX_old(:, k), mu(k), d_scale)
     if (refine_flag .and. rel_res(k) < 1.0e-6_dp) then
         call dirac_band_hx(H, D_old(:, k), p_band, HX(:, k), mu(k))
+        bnorm = dd_dot(D_old(:, k), BX_old(:, k))
+        if (bnorm > 0.0_dp .and. bnorm < huge(1.0_dp)) mu(k) = mu(k) / bnorm
         rel_res(k) = equil_rel_res(HX(:, k), BX_old(:, k), mu(k), d_scale)
     end if
 end do
 tol_col = merge(1.0e-12_dp, 1.0e-11_dp, refine_flag)
 tol_floor = merge(5.0e-10_dp, 1.0e-9_dp, refine_flag)
 if (all(rel_res < tol_col)) then
-    call check_dirac_lowest_inertia(mu, rel_res(m_req), inertia_ok)
-    if (inertia_ok) then
-        lam(1:m_req) = mu
-        converged = .true.
-        return
+    early_ok = .true.
+    do k = 2, m_req
+        if (.not. (mu(k) >= mu(k - 1))) early_ok = .false.
+    end do
+    if (early_ok) then
+        ortho_err = 0.0_dp
+        do j_o = 2, m_req
+            do i_o = 1, j_o - 1
+                ortho_err = max(ortho_err, abs(dot_product(D_old(:, i_o), BX_old(:, j_o))))
+            end do
+        end do
+        if (.not. (ortho_err < 1.0e-6_dp)) early_ok = .false.
     end if
+    if (early_ok) then
+        call check_dirac_lowest_inertia(mu, rel_res(m_req), inertia_ok)
+        if (inertia_ok) then
+            lam(1:m_req) = mu
+            D(:, 1:m_req) = D_old
+            converged = .true.
+            return
+        end if
+    end if
+    if (use_cache) cache%has_fac = .false.
+    return
 end if
 if (.not. all(rel_res <= 0.1_dp)) then
     if (use_cache) cache%has_fac = .false.
@@ -1058,7 +1163,7 @@ do k = 1, m_req
             cache%ipiv(:, k), yv, byv, hyk, muk, rel_now, info, &
             w_out=cache%w(:, k), sigma_out=cache%sigma(k))
         if (info /= 0) then
-            cache%has_fac(k) = .false.
+            cache%has_fac = .false.
             return
         end if
         cache%has_fac(k) = .true.
@@ -1092,17 +1197,46 @@ end if
 allocate(rr_work(lrr))
 call dsygv(1, 'V', 'L', m_req, H_sub, m_req, B_sub, m_req, lam_new, &
     rr_work, lrr, info)
-if (info /= 0) return
+if (info /= 0) then
+    if (use_cache) cache%has_fac = .false.
+    return
+end if
 
 allocate(D_new(n, m_req), BX_new(n, m_req))
 D_new = matmul(Y, H_sub)
-BX_new = matmul(BY, H_sub)
 if (refine_flag) then
     do k = 1, m_req
+        if (use_cache) then
+            call dirac_apply_b_band(cache%S11_b, p_band, D_new(:, k), BX_new(:, k))
+        else
+            call dirac_apply_b_band(S11_b_loc, p_band, D_new(:, k), BX_new(:, k))
+        end if
+        bnorm = dd_dot(D_new(:, k), BX_new(:, k))
+        if (.not. (bnorm > 0.0_dp .and. bnorm < huge(1.0_dp))) then
+            if (use_cache) cache%has_fac = .false.
+            return
+        end if
+        inv = 1.0_dp / sqrt(bnorm)
+        D_new(:, k) = inv * D_new(:, k)
+        BX_new(:, k) = inv * BX_new(:, k)
         call dirac_band_hx(H, D_new(:, k), p_band, HX(:, k), lam_new(k))
+        bnorm = dd_dot(D_new(:, k), BX_new(:, k))
+        if (bnorm > 0.0_dp .and. bnorm < huge(1.0_dp)) lam_new(k) = lam_new(k) / bnorm
     end do
 else
+    BX_new = matmul(BY, H_sub)
     HX = matmul(HY, H_sub)
+    do k = 1, m_req
+        bnorm = dot_product(D_new(:, k), BX_new(:, k))
+        if (.not. (bnorm > 0.0_dp .and. bnorm < huge(1.0_dp))) then
+            if (use_cache) cache%has_fac = .false.
+            return
+        end if
+        inv = 1.0_dp / sqrt(bnorm)
+        D_new(:, k) = inv * D_new(:, k)
+        BX_new(:, k) = inv * BX_new(:, k)
+        HX(:, k) = inv * HX(:, k)
+    end do
 end if
 
 tol_res = merge(1.0e-9_dp, 1.0e-8_dp, refine_flag)
@@ -1110,10 +1244,19 @@ rel_m = 0.0_dp
 do k = 1, m_req
     rel = equil_rel_res(HX(:, k), BX_new(:, k), lam_new(k), d_scale)
     if (k == m_req) rel_m = rel
-    if (.not. (rel < tol_res)) return
-    if (.not. (abs(dot_product(D_new(:, k), BX_old(:, k))) > 0.5_dp)) return
+    if (.not. (rel < tol_res)) then
+        if (use_cache) cache%has_fac = .false.
+        return
+    end if
+    if (.not. (abs(dot_product(D_new(:, k), BX_old(:, k))) > 0.5_dp)) then
+        if (use_cache) cache%has_fac = .false.
+        return
+    end if
     if (.not. (abs(lam_new(k) - lam_old(k)) &
-            <= 0.50_dp*max(abs(lam_old(k)), 1.0_dp))) return
+            <= 0.50_dp*max(abs(lam_old(k)), 1.0_dp))) then
+        if (use_cache) cache%has_fac = .false.
+        return
+    end if
 end do
 call check_dirac_lowest_inertia(lam_new, rel_m, inertia_ok)
 if (.not. inertia_ok) then
@@ -1134,7 +1277,8 @@ real(dp), intent(in) :: eigs(:), rel_top
 logical, intent(out) :: ok_out
 integer :: kd_in, j, ii, di, col_l, col_s, c_idx, r_idx, m_bw, neg_count
 real(dp) :: delta_in, gap_m, sigma_chk, ds, d_piv, inv_d, v_col, f_mul, piv_tol
-real(dp), allocatable :: Lmat(:, :), diag0(:)
+real(dp) :: upd_term, upd_val
+real(dp), allocatable :: Lmat(:, :), scale_row(:)
 ok_out = .false.
 delta_in = max(1.0e-5_dp*max(abs(eigs(m_req)), 1.0_dp), &
     1.0e4_dp*rel_top*max(abs(eigs(m_req)), 1.0_dp))
@@ -1146,7 +1290,7 @@ end if
 if (.not. (delta_in > 1.0e-8_dp*max(abs(eigs(m_req)), 1.0_dp))) return
 sigma_chk = eigs(m_req) - delta_in
 kd_in = 2*p_band + 1
-allocate(Lmat(kd_in + 1, n), diag0(n))
+allocate(Lmat(kd_in + 1, n), scale_row(n))
 Lmat = 0.0_dp
 do j = 1, nb
     col_l = 2*j - 1
@@ -1164,11 +1308,11 @@ do j = 1, nb
         Lmat(1 + 2*di, col_s) = ds*(H(nb + ii, nb + j) - sigma_chk*S11(ii, j))
     end do
 end do
-diag0 = abs(Lmat(1, :))
+scale_row = max(abs(Lmat(1, :)), 1.0_dp)
 neg_count = 0
 do j = 1, n
     d_piv = Lmat(1, j)
-    piv_tol = 1.0e-12_dp*max(diag0(j), 1.0_dp)
+    piv_tol = 1.0e-11_dp*scale_row(j)
     if (.not. (abs(d_piv) > piv_tol) .or. .not. (abs(d_piv) < huge(1.0_dp))) return
     if (d_piv < 0.0_dp) then
         neg_count = neg_count + 1
@@ -1181,9 +1325,14 @@ do j = 1, n
         v_col = Lmat(1 + c_idx, j)
         if (abs(v_col) <= tiny(1.0_dp)) cycle
         f_mul = v_col*inv_d
+        if (.not. (abs(f_mul) <= 1.0e6_dp)) return
         do r_idx = c_idx, m_bw
-            Lmat(1 + r_idx - c_idx, j + c_idx) = &
-                Lmat(1 + r_idx - c_idx, j + c_idx) - f_mul*Lmat(1 + r_idx, j)
+            upd_term = f_mul*Lmat(1 + r_idx, j)
+            upd_val = Lmat(1 + r_idx - c_idx, j + c_idx) - upd_term
+            Lmat(1 + r_idx - c_idx, j + c_idx) = upd_val
+            if (r_idx == c_idx) then
+                scale_row(j + c_idx) = max(scale_row(j + c_idx), abs(upd_val), abs(upd_term))
+            end if
         end do
     end do
 end do
@@ -1351,7 +1500,7 @@ real(dp), intent(out) :: hx(:)
 real(dp), intent(out), optional :: rq_opt
 real(dp), parameter :: split = 134217729.0_dp
 integer :: nb, n, j, i, i0, i1
-real(dp) :: hx_hi(size(x)), hx_lo(size(x))
+real(dp), allocatable :: hx_hi(:), hx_lo(:)
 real(dp) :: x1, x2, c1, c2, x1h, x1l, x2h, x2l
 real(dp) :: a, p, ca, ah, al, e, s, ve
 real(dp) :: cb, bh, bl, rq_hi, rq_lo
@@ -1360,6 +1509,7 @@ if (mod(n, 2) /= 0) error stop 'dirac_band_hx: shape'
 nb = n/2
 if (p_band < 0 .or. size(hx) /= n .or. size(H, 1) /= n &
         .or. size(H, 2) /= n) error stop 'dirac_band_hx: shape'
+allocate(hx_hi(n), hx_lo(n))
 hx_hi = 0.0_dp
 hx_lo = 0.0_dp
 do j = 1, nb
@@ -1471,7 +1621,9 @@ if (p_band < 0 .or. size(bx) /= n .or. size(y) /= n .or. size(by) /= n &
         .or. size(GB, 2) < n) error stop 'dirac_shifted_rqi_band: shape'
 if (present(w_out)) then
     if (size(w_out) /= n) error stop 'dirac_shifted_rqi_band: shape'
+    w_out = 0.0_dp
 end if
+if (present(sigma_out)) sigma_out = sigma
 y = 0.0_dp
 by = 0.0_dp
 hy = 0.0_dp

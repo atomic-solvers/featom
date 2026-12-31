@@ -142,14 +142,6 @@ interface
     REAL(dp)           A( LDA, * ), B( LDB, * ), C( LDC, * )
     END SUBROUTINE
 
-    SUBROUTINE DSYMV( UPLO, N, ALPHA, A, LDA, X, INCX, BETA, Y, INCY )
-    import :: dp
-    CHARACTER          UPLO
-    INTEGER            INCX, INCY, LDA, N
-    REAL(dp)           ALPHA, BETA
-    REAL(dp)           A( LDA, * ), X( * ), Y( * )
-    END SUBROUTINE
-
     SUBROUTINE DSBMV( UPLO, N, K, ALPHA, A, LDA, X, INCX, BETA, Y, INCY )
     import :: dp
     CHARACTER          UPLO
@@ -186,13 +178,6 @@ interface
     INTEGER            INFO, KL, KU, LDAB, LDB, N, NRHS
     INTEGER            IPIV( * )
     REAL(dp)           AB( LDAB, * ), B( LDB, * )
-    END SUBROUTINE
-
-    SUBROUTINE DSYEV( JOBZ, UPLO, N, A, LDA, W, WORK, LWORK, INFO )
-    import :: dp
-    CHARACTER          JOBZ, UPLO
-    INTEGER            INFO, LDA, LWORK, N
-    REAL(dp)           A( LDA, * ), W( * ), WORK( * )
     END SUBROUTINE
 
     SUBROUTINE DSYGV( ITYPE, JOBZ, UPLO, N, A, LDA, B, LDB, W, WORK, &
