@@ -16,6 +16,8 @@ jobs:
   build_docs:
     name: Build documentation
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,7 +34,8 @@ jobs:
         run: |
           set -euo pipefail
           cd apidocs
-          curl -fsSL https://github.com/HaoZeke/doxyYoda/releases/download/v0.3.1/doxyYoda_0.3.1.tar.gz \
+          curl -fsSL --retry 3 --retry-delay 2 \
+            https://github.com/HaoZeke/doxyYoda/releases/download/v0.3.1/doxyYoda_0.3.1.tar.gz \
             -o doxyYoda_0.3.1.tar.gz
           echo "232e97d51d9cce2ee53b7de3f6b903a1c37a0e67e9c33befc90d955744b50aee  doxyYoda_0.3.1.tar.gz" | sha256sum -c -
           tar xf doxyYoda_0.3.1.tar.gz
@@ -40,7 +43,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p = Path("doxyYoda/html/header.html")
-          text = p.read_text()
+          text = p.read_text(encoding="utf-8")
           bare = '<script defer src="https://antics-api.turtletech.us/antics.js"></script>'
           token = '<script defer src="https://antics-api.turtletech.us/antics.js" data-token="5172993cd7f74675a9384d226aa77a98"></script>'
           snapper = '<script defer src="https://snapper.turtletech.us/sembr.js"></script>'
@@ -58,7 +61,7 @@ jobs:
           <link rel="apple-touch-icon" href="$relpath^apple-touch-icon.png"/>
           """
           text = text.replace(marker, extra, 1)
-          p.write_text(text)
+          p.write_text(text, encoding="utf-8")
           footer = Path("doxyYoda/html/footer.html").read_text(encoding="utf-8")
           credits = Path("credits.html").read_text(encoding="utf-8").strip() + "\n"
           fmarker = '<div class="doxyyoda-attrib"'
@@ -105,6 +108,7 @@ jobs:
           test -f html/badges/meerkat-badge.svg
           test -f html/badges/snapper-badge.svg
           test -f html/badges/ookcite-badge.svg
+          grep -F -q 'doxyyoda-hero' html/index.html
           grep -F -q 'data-token="5172993cd7f74675a9384d226aa77a98"' html/index.html
           grep -F -q 'https://snapper.turtletech.us/sembr.js' html/index.html
 

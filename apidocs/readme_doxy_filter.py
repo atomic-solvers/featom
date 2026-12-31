@@ -31,10 +31,17 @@ def main() -> int:
     if len(sys.argv) != 2:
         sys.stderr.write("usage: readme_doxy_filter.py <README.md>\n")
         return 2
+    sys.stdout.reconfigure(encoding="utf-8")
     text = Path(sys.argv[1]).read_text(encoding="utf-8")
-    text = re.sub(r"<p align=\"center\">.*?</p>\s*", "", text, count=1, flags=re.DOTALL)
+    text = re.sub(
+        r'\A\s*<p align="center">\s*<picture>.*?</picture>\s*</p>\s*',
+        "",
+        text,
+        count=1,
+        flags=re.DOTALL,
+    )
     heading = "# featom: Finite Element Solvers for Atomic Structure Calculations\n"
-    if heading in text:
+    if heading in text and "doxyyoda-hero" not in text:
         text = text.replace(heading, heading + "\n" + HERO_BLOCK + "\n", 1)
     sys.stdout.write(text)
     return 0

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="400" viewBox="0 0 760 400" fill="none" role="img" aria-labelledby="featomHeroTitle">
 <title id="featomHeroTitle">featom -- radial finite-element atomic solvers</title>
-<desc>Uranium Z=92 exponential mesh from featom meshexp, Ne=6, rmin=0, rmax=30, first element [0, 0.005], element ratio a=4903.58. Element 1 markers are the n=10 Gauss-Jacobi nodes for alpha=0, beta=alpha_J=-0.517731 (2*gamma-2, gamma=sqrt(1-(Z/c)^2), c=137.0359895). Elements 2..6 carry the 12-point Gauss-Lobatto-Legendre nodes. Curves are nodeless Dirac radial densities P^2+Q^2 ~ r^(2*gamma)*exp(-2*lambda*r) for 1s1/2 (peak 0.00806 a0) and 2p3/2 (peak 0.04096 a0). The right-hand curve is the spectral envelope max(1e-8, 10^(-1.5-0.32*(p-5))) meeting the published 1e-8 Ha NIST / dftatom floor (Certik et al., CPC 297, 2024).</desc>
+<desc>Uranium Z=92 exponential mesh from featom meshexp, Ne=6, rmin=0, rmax=30, first element [0, 0.005], element ratio a=4903.58. Element 1 markers are the n=10 Gauss-Jacobi nodes for alpha=0, beta=alpha_J=-0.517731 (2*gamma-2, gamma=sqrt(1-(Z/c)^2), c=137.0359895). Elements 2..6 carry the 12-point Gauss-Lobatto-Legendre nodes. Curves are nodeless Dirac radial densities P^2+Q^2 ~ r^(2*gamma)*exp(-2*lambda*r) for 1s1/2 (peak 0.00806 a0) and 2p3/2 (peak 0.04096 a0). The right-hand curve is the spectral envelope max(1e-8, 10^(-1.5-0.32*(p-5))) meeting the published 1e-8 Ha dftatom floor (Certik et al., CPC 297, 2024).</desc>
 <rect x="0.75" y="0.75" width="758.5" height="398.5" rx="16" fill="#121a16" stroke="#2c3d32" stroke-width="1.5"/>
 <rect x="7" y="7" width="746" height="386" rx="12" fill="none" stroke="#7aaf92" stroke-opacity="0.28" stroke-width="1"/>
 <text x="22" y="30" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="18" font-weight="700" letter-spacing="0.01em"><tspan fill="#e08638">fe</tspan><tspan fill="#d5e0d4">atom</tspan></text>
@@ -133,9 +133,9 @@
 <rect x="90.84" y="352.00" width="161.20" height="30" rx="15" fill="#18241e" stroke="#2c3d32" stroke-width="1"/>
 <text x="171.44" y="372.00" text-anchor="middle" fill="#d5e0d4" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="12" font-weight="600" letter-spacing="0">Dirac &amp; Schroedinger</text>
 <rect x="260.04" y="352.00" width="161.20" height="30" rx="15" fill="#18241e" stroke="#2c3d32" stroke-width="1"/>
-<text x="340.64" y="372.00" text-anchor="middle" fill="#d5e0d4" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="12" font-weight="600" letter-spacing="0">GaussJacobiQuad O(n)</text>
+<text x="340.64" y="372.00" text-anchor="middle" fill="#d5e0d4" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="12" font-weight="600" letter-spacing="0">Gauss-Jacobi &amp; Lobatto</text>
 <rect x="429.24" y="352.00" width="147.28" height="30" rx="15" fill="#18241e" stroke="#2c3d32" stroke-width="1"/>
-<text x="502.88" y="372.00" text-anchor="middle" fill="#d5e0d4" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="12" font-weight="600" letter-spacing="0">rgsafemath 106-bit</text>
+<text x="502.88" y="372.00" text-anchor="middle" fill="#d5e0d4" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="12" font-weight="600" letter-spacing="0">Squared Dirac H</text>
 <rect x="584.52" y="352.00" width="84.64" height="30" rx="15" fill="#18241e" stroke="#2c3d32" stroke-width="1"/>
 <text x="626.84" y="372.00" text-anchor="middle" fill="#d5e0d4" font-family="'Atkinson Hyperlegible Next', 'Avenir Next', 'Century Gothic', 'DejaVu Sans', sans-serif" font-size="12" font-weight="600" letter-spacing="0">Z = 1..92</text>
 </svg>

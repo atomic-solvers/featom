@@ -3,15 +3,20 @@ set -euo pipefail
 IFS=$'\n\t'
 
 cd apidocs
-curl -fsSL https://github.com/HaoZeke/doxyYoda/releases/download/v0.3.1/doxyYoda_0.3.1.tar.gz \
+curl -fsSL --retry 3 --retry-delay 2 \
+  https://github.com/HaoZeke/doxyYoda/releases/download/v0.3.1/doxyYoda_0.3.1.tar.gz \
   -o doxyYoda_0.3.1.tar.gz
-echo "232e97d51d9cce2ee53b7de3f6b903a1c37a0e67e9c33befc90d955744b50aee  doxyYoda_0.3.1.tar.gz" | sha256sum -c -
+if command -v sha256sum >/dev/null 2>&1; then
+  echo "232e97d51d9cce2ee53b7de3f6b903a1c37a0e67e9c33befc90d955744b50aee  doxyYoda_0.3.1.tar.gz" | sha256sum -c -
+else
+  echo "232e97d51d9cce2ee53b7de3f6b903a1c37a0e67e9c33befc90d955744b50aee  doxyYoda_0.3.1.tar.gz" | shasum -a 256 -c -
+fi
 tar -xf doxyYoda_0.3.1.tar.gz
 rm -f doxyYoda_0.3.1.tar.gz
 python3 - <<'PY'
 from pathlib import Path
 p = Path("doxyYoda/html/header.html")
-text = p.read_text()
+text = p.read_text(encoding="utf-8")
 bare = '<script defer src="https://antics-api.turtletech.us/antics.js"></script>'
 token = '<script defer src="https://antics-api.turtletech.us/antics.js" data-token="5172993cd7f74675a9384d226aa77a98"></script>'
 snapper = '<script defer src="https://snapper.turtletech.us/sembr.js"></script>'
@@ -29,7 +34,7 @@ extra = """<!-- doxyyoda:head-extra -->
 <link rel="apple-touch-icon" href="$relpath^apple-touch-icon.png"/>
 """
 text = text.replace(marker, extra, 1)
-p.write_text(text)
+p.write_text(text, encoding="utf-8")
 PY
 python3 - <<'PY'
 from pathlib import Path
@@ -65,6 +70,7 @@ Path("doxyYoda/html/featom-footer.html").write_text(
 )
 PY
 cd ../
+rm -rf html
 doxygen apidocs/Doxygen-featom.cfg
 mkdir -p html/badges
 cp -a images/badges/. html/badges/
@@ -75,6 +81,7 @@ test -f html/badges/antics-badge.svg
 test -f html/badges/meerkat-badge.svg
 test -f html/badges/snapper-badge.svg
 test -f html/badges/ookcite-badge.svg
+grep -F -q 'doxyyoda-hero' html/index.html
 grep -F -q 'data-token="5172993cd7f74675a9384d226aa77a98"' html/index.html
 grep -F -q 'https://snapper.turtletech.us/sembr.js' html/index.html
 python3 -m http.server --bind 127.0.0.1 8000 -d html

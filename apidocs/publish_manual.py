@@ -17,7 +17,7 @@ DESCRIPTION = (
 
 def headings(page):
     """Give the Doxygen title precedence over Markdown section headings."""
-    title = r'<div class="title">(.+?)</div>'
+    title = r'<div class="title">((?:(?!</?div\b).)+?)</div>'
     if not re.search(title, page, flags=re.S):
         return page
     page = re.sub(
@@ -68,22 +68,28 @@ def metadata(title, url):
             "programmingLanguage": "Fortran",
             "image": IMAGE,
         }
-        tags.append(f'<script type="application/ld+json">{json.dumps(software)}</script>')
+        payload = json.dumps(software).replace("</", "<\\/")
+        tags.append(f'<script type="application/ld+json">{payload}</script>')
     return "\n".join(tags)
 
 
 def publish():
     locations = []
     for path in sorted(ROOT.rglob("*.html")):
+        rel = path.relative_to(ROOT)
+        if "search" in rel.parts:
+            continue
         page = path.read_text(encoding="utf-8")
         # Doxygen writes search fragments alongside the full HTML documents.
-        if "<title>" not in page:
+        if "<title>" not in page or "</head>" not in page:
             continue
-        name = path.relative_to(ROOT).as_posix()
+        name = rel.as_posix()
         url = BASE if name == "index.html" else BASE + name
         page = page.replace("<title>featom: featom: ", "<title>featom: ")
         page = re.sub(r"<html(?![^>]*\blang=)", '<html lang="en"', page, count=1)
-        title = unescape(page.split("<title>", 1)[1].split("</title>", 1)[0])
+        title = unescape(page.split("<title>", 1)[1].split("</title>", 1)[0]).strip()
+        if not title:
+            continue
         if 'rel="canonical"' in page:
             raise ValueError(f"Duplicate canonical link on {name}")
         page = headings(page).replace("</head>", metadata(title, url) + "\n</head>", 1)
