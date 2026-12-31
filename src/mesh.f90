@@ -16,31 +16,30 @@ public meshexp, meshexp_der, get_meshexp_pars, meshexp_der2, &
 contains
 
 pure real(dp) function one_m_exp_neg(y) result(z)
-    ! 1 - exp(-y) for y >= 0. The short polynomial avoids cancellation.
+    ! 1 - exp(-y) for y >= 0 without subtractive cancellation near y = 0.
     real(dp), intent(in) :: y
-    if (y < 1.0e-4_dp) then
-        z = y * (1.0_dp - y * (0.5_dp - y * (1.0_dp/6.0_dp - y * (1.0_dp/24.0_dp &
-            - y * (1.0_dp/120.0_dp - y / 720.0_dp)))))
+    if (y < 0.7_dp) then
+        z = 2.0_dp * sinh(0.5_dp * y) * exp(-0.5_dp * y)
     else
         z = 1.0_dp - exp(-y)
     end if
 end function
 
-subroutine mesh_uniform(rmin, rmax, n, mesh)
+pure subroutine mesh_uniform(rmin, rmax, n, mesh)
     real(dp), intent(in) :: rmin, rmax
     integer, intent(in) :: n
     real(dp), intent(out) :: mesh(:)
     integer :: i
     real(dp) :: h
     h = (rmax - rmin) / real(n, dp)
-    do i = 1, n + 1
-        mesh(i) = rmin + h * real(i - 1, dp)
-    end do
     mesh(1) = rmin
     mesh(n + 1) = rmax
+    do i = 2, n
+        mesh(i) = rmin + h * real(i - 1, dp)
+    end do
 end subroutine
 
-subroutine mesh_geom(rmin, rmax, a, n, mesh)
+pure subroutine mesh_geom(rmin, rmax, a, n, mesh)
     real(dp), intent(in) :: rmin, rmax, a
     integer, intent(in) :: n
     real(dp), intent(out) :: mesh(:)
@@ -110,7 +109,7 @@ integer, intent(in) :: N
 ! The generated mesh:
 real(dp) :: mesh(N+1)
 
-if (.not. (a > 0.0_dp)) error stop "meshexp: a > 0 required"
+if (.not. (a > 0.0_dp .and. a <= huge(1.0_dp))) error stop "meshexp: finite a > 0 required"
 if (N < 1) error stop "meshexp: N >= 1 required"
 if (N == 1) then
     mesh(1) = rmin
@@ -146,8 +145,8 @@ integer, intent(in) :: N
 real(dp) :: Rp(N+1)
 
 integer :: i, k
-real(dp) :: beta, span, denom
-if (.not. (a > 0.0_dp)) error stop "meshexp_der: a > 0 required"
+real(dp) :: beta, span, denom, scale
+if (.not. (a > 0.0_dp .and. a <= huge(1.0_dp))) error stop "meshexp_der: finite a > 0 required"
 if (N < 2) error stop "meshexp_der: N > 1 required"
 span = rmax - rmin
 if (.not. (a > 1.0_dp .or. a < 1.0_dp)) then
@@ -165,9 +164,10 @@ if (a > 1.0_dp) then
         Rp = span / real(N, dp)
         return
     end if
+    scale = span * (beta / denom)
     do i = 1, N + 1
         k = i - 1
-        Rp(i) = span * beta * exp(beta * real(k - N, dp)) / denom
+        Rp(i) = scale * exp(beta * real(k - N, dp))
     end do
 else
     denom = one_m_exp_neg(-beta * real(N, dp))
@@ -175,9 +175,10 @@ else
         Rp = span / real(N, dp)
         return
     end if
+    scale = span * ((-beta) / denom)
     do i = 1, N + 1
         k = i - 1
-        Rp(i) = span * (-beta) * exp(beta * real(k, dp)) / denom
+        Rp(i) = scale * exp(beta * real(k, dp))
     end do
 end if
 end function
@@ -204,8 +205,8 @@ integer, intent(in) :: N
 real(dp) :: Rpp(N+1)
 
 integer :: i, k
-real(dp) :: beta, span, denom
-if (.not. (a > 0.0_dp)) error stop "meshexp_der2: a > 0 required"
+real(dp) :: beta, span, denom, scale
+if (.not. (a > 0.0_dp .and. a <= huge(1.0_dp))) error stop "meshexp_der2: finite a > 0 required"
 if (N < 2) error stop "meshexp_der2: N > 1 required"
 span = rmax - rmin
 if (.not. (a > 1.0_dp .or. a < 1.0_dp)) then
@@ -223,9 +224,10 @@ if (a > 1.0_dp) then
         Rpp = 0.0_dp
         return
     end if
+    scale = span * (beta / denom) * beta
     do i = 1, N + 1
         k = i - 1
-        Rpp(i) = span * beta * beta * exp(beta * real(k - N, dp)) / denom
+        Rpp(i) = scale * exp(beta * real(k - N, dp))
     end do
 else
     denom = one_m_exp_neg(-beta * real(N, dp))
@@ -233,9 +235,10 @@ else
         Rpp = 0.0_dp
         return
     end if
+    scale = -span * ((-beta) / denom) * (-beta)
     do i = 1, N + 1
         k = i - 1
-        Rpp(i) = -span * beta * beta * exp(beta * real(k, dp)) / denom
+        Rpp(i) = scale * exp(beta * real(k, dp))
     end do
 end if
 end function
