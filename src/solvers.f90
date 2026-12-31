@@ -182,12 +182,13 @@ real(dp), intent(out) :: d_scale(:)
 integer :: nb, i, j, info
 
 nb = size(S11, 1)
+if (nb < 1) error stop 'dirac_overlap_factor: nb < 1'
 if (size(S11, 2) /= nb .or. size(L11, 1) /= nb .or. size(L11, 2) /= nb &
         .or. size(d_scale) /= nb) then
     error stop 'L11 or d_scale has the wrong shape'
 end if
 do i = 1, nb
-    if (S11(i, i) <= 0.0_dp) error stop 'S11 diagonal is non-positive'
+    if (.not. (S11(i, i) > 0.0_dp)) error stop 'S11 diagonal is non-positive'
     d_scale(i) = 1.0_dp / sqrt(S11(i, i))
 end do
 L11 = 0
@@ -302,7 +303,7 @@ if (n_ref > 0) then
     call sym_gev_subset_refine_block2(H, S11, L11, d_scale, D(:, 1:m), lam(1:m), &
         n_ref, 1.0e-10_dp, weyl_b, kato_b, max_rel_res, iters_used, ierr)
     if (ierr /= 0) error stop 'sym_gev_subset_refine_block2 failed'
-    if (max_rel_res > 1.0e-8_dp) error stop &
+    if (.not. (max_rel_res <= 1.0e-8_dp)) error stop &
         'sym_gev_subset_refine_block2 did not meet residual tolerance'
 end if
 end subroutine

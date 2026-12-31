@@ -404,7 +404,7 @@ contains
     if (.not. (size(eng) == idx)) error stop 'Size mismatch in energy array'
     cur_scf_err = maxval(abs(eng - prev_eng))
     if (.not. refine_active .and. iter >= 2) then
-        if (eps < 1.0e-6_dp) then
+        if (eps <= 1.0e-6_dp) then
             if (cur_scf_err < max(1.0e-6_dp, 100.0_dp*eps) &
                     .or. (cur_scf_err < 1.0e-5_dp .and. cur_scf_err > prev_scf_err) &
                     .or. iter >= 18) then
