@@ -7,6 +7,7 @@ private
 public assemble_radial_SH, &
     assemble_radial_S, assemble_radial_H, &
     assemble_radial_H_setup, assemble_radial_H_complete, &
+    assemble_radial_H_setup_band, assemble_radial_H_V_band, &
     assemble_radial_dirac_setup, assemble_radial_dirac_H_update, &
     dirac_geom_t, dirac_geom_setup, &
     assemble_radial_dirac_setup_cached, assemble_radial_dirac_H_pair_cached
@@ -480,6 +481,79 @@ contains
 
 end subroutine
 
+subroutine assemble_radial_H_setup_band(xin, xe, ib, xiq, wtq, phihq, dphihq, &
+        H_kin_b, H_cent_b)
+! Lower symmetric band of the radial kinetic and centrifugal matrices.
+! AB(1 + i - j, j) = H(i, j) for j <= i <= min(Nb, j + p).
+! H_kin holds 0.5 * int (dphi_i/dr)(dphi_j/dr) dr.
+! H_cent holds 0.5 * int phi_i phi_j / r^2 dr, so
+! H0(l) = H_kin + l*(l+1)*H_cent.
+real(dp), intent(in) :: xin(:)
+real(dp), intent(in) :: xe(:)
+integer, intent(in) :: ib(:, :)
+real(dp), intent(in) :: xiq(:), wtq(:)
+real(dp), intent(in) :: phihq(:, :), dphihq(:, :)
+real(dp), intent(out) :: H_kin_b(:, :), H_cent_b(:, :)
+integer :: Ne, p1, Nq, e, al
+real(dp) :: xa, xb, jac
+real(dp), allocatable :: x(:), Bscal(:, :), Ke(:, :)
+
+Ne = size(xe) - 1
+p1 = size(xin)
+Nq = size(xiq)
+H_kin_b = 0
+H_cent_b = 0
+allocate(x(Nq), Bscal(Nq, p1), Ke(p1, p1))
+do e = 1, Ne
+    xa = xe(e)
+    xb = xe(e + 1)
+    jac = (xb - xa)/2
+    x = (xiq + 1)/2*(xb - xa) + xa
+    do al = 1, p1
+        Bscal(:, al) = (0.5_dp*wtq/jac)*dphihq(:, al)
+    end do
+    call dgemm('T', 'N', p1, p1, Nq, 1.0_dp, dphihq, Nq, Bscal, Nq, &
+        0.0_dp, Ke, p1)
+    call add_lower_band(Ke, ib(:, e), H_kin_b)
+    do al = 1, p1
+        Bscal(:, al) = (0.5_dp*jac*wtq/(x*x))*phihq(:, al)
+    end do
+    call dgemm('T', 'N', p1, p1, Nq, 1.0_dp, phihq, Nq, Bscal, Nq, &
+        0.0_dp, Ke, p1)
+    call add_lower_band(Ke, ib(:, e), H_cent_b)
+end do
+end subroutine
+
+subroutine assemble_radial_H_V_band(V, xin, xe, ib, xiq, wtq, phihq, H_V_b)
+! Lower symmetric band of the potential matrix Phi^T diag(jac*wtq*V) Phi.
+real(dp), intent(in) :: V(:, :)
+real(dp), intent(in) :: xin(:)
+real(dp), intent(in) :: xe(:)
+integer, intent(in) :: ib(:, :)
+real(dp), intent(in) :: xiq(:), wtq(:)
+real(dp), intent(in) :: phihq(:, :)
+real(dp), intent(out) :: H_V_b(:, :)
+integer :: Ne, p1, Nq, e, al
+real(dp) :: jac
+real(dp), allocatable :: w(:), Bscal(:, :), Ke(:, :)
+
+Ne = size(xe) - 1
+p1 = size(xin)
+Nq = size(xiq)
+H_V_b = 0
+allocate(w(Nq), Bscal(Nq, p1), Ke(p1, p1))
+do e = 1, Ne
+    jac = (xe(e + 1) - xe(e))/2
+    w = jac*wtq*V(:, e)
+    do al = 1, p1
+        Bscal(:, al) = w*phihq(:, al)
+    end do
+    call dgemm('T', 'N', p1, p1, Nq, 1.0_dp, phihq, Nq, Bscal, Nq, &
+        0.0_dp, Ke, p1)
+    call add_lower_band(Ke, ib(:, e), H_V_b)
+end do
+end subroutine
+
 subroutine dirac_geom_setup(xin, xe, xiq, wtq, xiq1, wtq1, phihq, dphihq, &
         phihq1, dphihq1, alpha, alpha_j, geom)
 real(dp), intent(in) :: xin(:)
@@ -744,5 +818,25 @@ contains
 
 end subroutine
 
+subroutine add_lower_band(Ke, ibe, AB)
+! AB(1 + i - j, j) += Ke(al, be) for global i = ibe(al) >= j = ibe(be).
+real(dp), intent(in) :: Ke(:, :)
+integer, intent(in) :: ibe(:)
+real(dp), intent(inout) :: AB(:, :)
+integer :: al, be, i, j, p1, ld
+p1 = size(Ke, 1)
+ld = size(AB, 1)
+do be = 1, p1
+    j = ibe(be)
+    if (j == 0) cycle
+    do al = 1, p1
+        i = ibe(al)
+        if (i == 0) cycle
+        if (i < j) cycle
+        if (i - j + 1 > ld) error stop "band index exceeds leading dimension"
+        AB(1 + i - j, j) = AB(1 + i - j, j) + Ke(al, be)
+    end do
+end do
+end subroutine
 
 end module

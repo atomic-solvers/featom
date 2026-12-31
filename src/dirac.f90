@@ -16,7 +16,8 @@ use states, only: get_atomic_states_rel_focc, nlsf2focc, get_atomic_states_rel
 use energies, only: thomas_fermi_potential
 use iso_c_binding, only: c_double, c_int
 use rgsafemath, only: repro_sum
-use solvers, only: dirac_overlap_factor, solve_dirac_irange_factored
+use solvers, only: dirac_overlap_factor, solve_dirac_irange_factored, &
+    dirac_band_cache_t, solve_dirac_band_warm
 implicit none
 private
 public solve_dirac, csolve_dirac, solve_dirac_eigenproblem
@@ -195,7 +196,7 @@ do k_abs = 1, Kmax
             H_cur => H_pos
         end if
         call solve_dirac_irange_factored(H_cur, S11, L11, d_scale, 1, m_req, &
-            lam, D, refine_iters=2)
+            lam, D, refine_iters=2, kd_band=p)
         do i = 1, m_req
             if (focc(i, kappa) < tiny(1._dp)) cycle
 
@@ -238,6 +239,9 @@ integer, intent(out) :: DOFs
 integer :: n, Nq
 real(dp), allocatable :: D(:,:), lam(:)
 real(dp), allocatable, target :: H_neg(:,:), H_pos(:,:)
+real(dp), allocatable :: D_prev(:,:,:), lam_prev(:,:)
+logical, allocatable :: has_prev(:)
+type(dirac_band_cache_t), allocatable :: dirac_cache(:)
 real(dp), allocatable :: xiq_gj(:,:)      ! quadrature points first element
 real(dp), allocatable :: wtq_gj(:,:)      ! quadrature weights first element
 real(dp), allocatable :: xin(:)       ! parent basis nodes
@@ -256,7 +260,7 @@ integer, allocatable :: eimax_k(:)
 type(poisson_gj_cache_t) :: pcache
 integer :: Ne, Nb, Nn
 real(dp), allocatable :: alpha_j(:), alpha(:)
-integer :: kappa, i, Lmin, Lmax, Kmax, k_abs, kap_rep
+integer :: kappa, i, Lmin, Lmax, Kmax, k_abs, kap_rep, max_m
 logical :: has_neg, has_pos
 real(dp), allocatable :: focc(:,:), focc_idx_r(:,:), tmp(:)
 real(dp) :: scf_alpha, scf_L2_eps, scf_eig_eps
@@ -375,6 +379,12 @@ do kappa = Lmin, Lmax
         if (focc(i, kappa) > tiny(1._dp)) eimax_k(kappa) = i
     end do
 end do
+max_m = max(1, maxval(eimax_k))
+allocate(D_prev(n, max_m, Lmin:Lmax), lam_prev(max_m, Lmin:Lmax))
+allocate(has_prev(Lmin:Lmax), dirac_cache(Lmin:Lmax))
+D_prev = 0
+lam_prev = 0
+has_prev = .false.
 do k_abs = 1, Kmax
     has_neg = -k_abs >= Lmin .and. -k_abs <= Lmax
     has_pos = k_abs >= Lmin .and. k_abs <= Lmax
@@ -438,7 +448,7 @@ contains
     real(dp), intent(in) :: x(:)
     real(dp), intent(out) :: y(:), eng(:)
     integer :: idx, k_abs, kappa, m_req, isign, eimax_neg, eimax_pos
-    logical :: has_neg, has_pos
+    logical :: has_neg, has_pos, ok
     real(dp) :: uq1(Nq), aj
     real(dp), pointer :: H_cur(:, :)
     iter = iter + 1
@@ -487,13 +497,25 @@ contains
                 if (m_req <= 0) cycle
                 H_cur => H_pos
             end if
-            call solve_dirac_irange_factored(H_cur, S11(:, :, k_abs), &
-                L11(:, :, k_abs), d_scale(:, k_abs), 1, m_req, lam, D, &
-                refine_iters=merge(2, 0, refine_active))
+            ok = .false.
+            if (has_prev(kappa) .and. iter >= 2) then
+                call solve_dirac_band_warm(H_cur, S11(:, :, k_abs), &
+                    d_scale(:, k_abs), p, m_req, lam_prev(:, kappa), &
+                    D_prev(:, :, kappa), refine_active, ok, &
+                    cache=dirac_cache(kappa))
+            end if
+            if (.not. ok) then
+                call solve_dirac_irange_factored(H_cur, S11(:, :, k_abs), &
+                    L11(:, :, k_abs), d_scale(:, k_abs), 1, m_req, lam, D, &
+                    refine_iters=merge(2, 0, refine_active), kd_band=p)
+                lam_prev(1:m_req, kappa) = lam(1:m_req)
+                D_prev(:, 1:m_req, kappa) = D(:, 1:m_req)
+                has_prev(kappa) = .true.
+            end if
             do i = 1, m_req
                 if (focc(i, kappa) < tiny(1._dp)) cycle
 
-                call c2fullc2(in, ib, D(:Nb, i), fullc)
+                call c2fullc2(in, ib, D_prev(:Nb, i, kappa), fullc)
                 call fe2quad_core(xe, xin, in, fullc, phihq, uq)
                 rho0 = rho0 - focc(i, kappa)*uq**2*xq_pow(:, :, k_abs)
                 call fe2quad_gj_core(xe(:2), xin, in(:, 1:1), fullc, phihq, &
@@ -501,7 +523,7 @@ contains
                 uq1 = uq(:, 1)
                 rho1(:, 1) = rho1(:, 1) - focc(i, kappa)*uq1**2*xq2_pow1(:, k_abs)
 
-                call c2fullc2(in, ib, D(Nb + 1:, i), fullc)
+                call c2fullc2(in, ib, D_prev(Nb + 1:, i, kappa), fullc)
                 call fe2quad_core(xe, xin, in, fullc, phihq, uq)
                 rho0 = rho0 - focc(i, kappa)*uq**2*xq_pow(:, :, k_abs)
                 call fe2quad_gj_core(xe(:2), xin, in(:, 1:1), fullc, phihq, &
@@ -510,8 +532,8 @@ contains
                 rho1(:, 1) = rho1(:, 1) - focc(i, kappa)*uq1**2*xq2_pow1(:, k_abs)
 
                 idx = idx + 1
-                eng(focc_idx(i, kappa)) = lam(i) &
-                    /(sqrt(c**4 + lam(i)) + c**2)
+                eng(focc_idx(i, kappa)) = lam_prev(i, kappa) &
+                    /(sqrt(c**4 + lam_prev(i, kappa)) + c**2)
             end do
         end do
     end do

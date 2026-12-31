@@ -5,9 +5,10 @@ use dirac, only: solve_dirac_eigenproblem
 use feutils, only: define_connect, get_quad_pts, get_parent_quad_pts_wts, &
         get_parent_nodes, tabulate_phih_dphih, c2fullc2, &
         fe2quad_core
-use fe, only: assemble_radial_S, assemble_radial_H
+use fe, only: assemble_radial_S, assemble_radial_H_setup_band, &
+        assemble_radial_H_V_band
+use solvers, only: solve_eig_band_warm
 use GaussJacobiQuad, only: gauss_jacobi_rule
-use linalg, only: eigh
 implicit none
 
 contains
@@ -23,10 +24,11 @@ contains
     real(dp), allocatable :: xe(:), xiq(:), wtq(:), V(:,:), Vin(:,:), xin(:), &
         H(:,:), S(:), DSQ(:), phihq(:,:), dphihq(:,:), xiq_lob(:), wtq_lob(:), &
         D(:,:), lam2(:), xiq1(:), wtq1(:), xq1(:,:), fullc(:), uq(:,:), rho(:,:), &
-        focc(:,:), rho1(:,:), xiq_gj(:,:), wtq_gj(:,:)
+        focc(:,:), rho1(:,:), xiq_gj(:,:), wtq_gj(:,:), &
+        S_band(:,:), H_kin_b(:,:), H_cent_b(:,:), H_V_b(:,:), H_b(:,:)
     integer, allocatable :: in(:,:), ib(:,:), focc_idx(:,:)
     real(dp) :: rmin
-    integer :: i, j, l, k, ind, kappa, Nb, Nn, idx, Lmin2, Lmax
+    integer :: i, j, l, k, ind, kappa, Nb, Nn, idx, Lmin2, Lmax, m_req
     real(dp) :: E_dirac_shift
     rmin = 0
     if (dirac_int == 1) then
@@ -84,18 +86,29 @@ contains
     end if
 
     if (dirac_int == 0) then
+        call assemble_radial_S(xin, xe, ib, wtq_lob, S)
+        do i = 1, Nb
+            DSQ(i) = 1/sqrt(S(i))
+        end do
+        allocate(S_band(p + 1, Nb), H_kin_b(p + 1, Nb), H_cent_b(p + 1, Nb))
+        allocate(H_V_b(p + 1, Nb), H_b(p + 1, Nb))
+        S_band = 0
+        do j = 1, Nb
+            do i = j, min(Nb, j + p)
+                S_band(1 + i - j, j) = DSQ(i)*DSQ(j)
+            end do
+        end do
+        call assemble_radial_H_setup_band(xin, xe, ib, xiq, wtq, phihq, dphihq, &
+            H_kin_b, H_cent_b)
+        call assemble_radial_H_V_band(V, xin, xe, ib, xiq, wtq, phihq, H_V_b)
+        D = 0
+        lam2 = 0
         do l = 0, 6
-            call assemble_radial_H(V, l, xin, xe, ib, xiq, wtq, phihq, dphihq, H)
-            call assemble_radial_S(xin, xe, ib, wtq_lob, S)
-            do i = 1, Nb
-                DSQ(i) = 1/sqrt(S(i))
-            end do
-            do concurrent (i = 1:Nb, j = 1:Nb)
-                H(i, j) = H(i, j)*DSQ(i)*DSQ(j)
-            end do
-            call eigh(H, lam2, D)
-            do i = 1, size(S)
-                D(i,:) = D(i,:)*DSQ(i)
+            m_req = min(7 - l, Nb)
+            H_b = (H_kin_b + real(l*(l + 1), dp)*H_cent_b + H_V_b)*S_band
+            call solve_eig_band_warm(H_b, p, m_req, lam2, D, .false.)
+            do i = 1, m_req
+                D(:, i) = D(:, i)*DSQ(:)
             end do
             do k = 0, 6-l
                 ind = (k+l)*(k+l+1)/2+l+1

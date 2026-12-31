@@ -5,20 +5,17 @@ use mesh, only: meshexp
 use feutils, only: define_connect, get_quad_pts, get_parent_quad_pts_wts, &
         get_parent_nodes, c2fullc2, fe2quad_core, get_nodes, &
         integrate, tabulate_phih_dphih
-use linalg, only: eigh
-use fe, only: assemble_radial_H, assemble_radial_S, assemble_radial_H_setup, &
-        assemble_radial_H_complete
+use fe, only: assemble_radial_S, assemble_radial_H_setup_band, &
+        assemble_radial_H_V_band
 use constants, only: pi
 use hartree_screening, only: assemble_poisson_A_band, hartree_potential3_band, &
         poisson_gj_cache_t, poisson_gj_setup, hartree_potential_gj_cached
 use xc, only: xc_vwn3
 use mixings, only: mixing_linear, mixing_pulay
-use states, only: get_atomic_states_nonrel_focc, get_atomic_states_rel_focc, &
-        nlsf2focc, get_atomic_states_rel, nlf2focc, get_atomic_states_nonrel
+use states, only: get_atomic_states_nonrel_focc, nlf2focc, get_atomic_states_nonrel
 use energies, only: thomas_fermi_potential
 use iso_c_binding, only: c_double, c_int
-use solvers, only: solve_eig_irange, solve_spd_band_setup
-use lapack, only: dsytrf, dsytrs
+use solvers, only: solve_spd_band_setup, eig_band_cache_t, solve_eig_band_warm
 use rgsafemath, only: repro_sum
 implicit none
 private
@@ -41,7 +38,7 @@ real(dp), intent(out) :: Etot
 real(dp), intent(out) :: V(:,:)       ! SCF potential
 integer, intent(out) :: DOFs
 integer :: n, Nq
-real(dp), allocatable :: H(:,:), S(:), D(:,:), lam(:)
+real(dp), allocatable :: S(:)
 
 real(dp), allocatable :: xin(:)       ! parent basis nodes
 integer, allocatable :: ib(:, :)       ! basis connectivity: ib(i,j) = index of
@@ -49,8 +46,11 @@ integer, allocatable :: ib(:, :)       ! basis connectivity: ib(i,j) = index of
    ! associated basis fn.
 integer, allocatable :: in(:, :)
 real(dp), allocatable :: xq(:, :), fullc(:), uq(:,:), rho(:,:), Vee(:,:), &
-    Vxc(:,:), exc(:,:), Vin(:,:), Vout(:,:), xn(:), un(:), xq1(:,:), AB_p(:,:), &
-    Hl(:,:,:)
+    Vxc(:,:), exc(:,:), Vin(:,:), Vout(:,:), xn(:), AB_p(:,:)
+real(dp), allocatable :: H_kin_b(:,:), H_cent_b(:,:), H_V_b(:,:), H_b(:,:)
+real(dp), allocatable :: S_band(:,:), D_scaled(:,:), D_prev(:,:,:), lam_prev(:,:)
+logical, allocatable :: has_prev(:)
+type(eig_band_cache_t), allocatable :: eig_cache(:)
 type(poisson_gj_cache_t) :: pcache
 logical :: use_green_poisson
 real(dp), allocatable :: phihq(:,:)   ! parent basis at quadrature points
@@ -126,7 +126,7 @@ if ( .not. (Nn == maxval(in)) ) then
    error stop 'Wrong size for Nn'
 end if
 DOFs = Nb
-allocate(xq(Nq, Ne), xq1(Nq, 1), xn(Nn), un(Nn))
+allocate(xq(Nq, Ne), xn(Nn))
 call get_quad_pts(xe, xiq, xq)
 call get_nodes(xe, xin, xn)
 
@@ -160,8 +160,8 @@ else
 end if
 
 n = Nb
-allocate(H(n, n), S(n))
-allocate(D(n, n), lam(n), fullc(Nn), uq(Nq,Ne), rho(Nq,Ne), Vee(Nq,Ne), &
+allocate(S(n))
+allocate(fullc(Nn), uq(Nq,Ne), rho(Nq,Ne), Vee(Nq,Ne), &
     Vxc(Nq,Ne), exc(Nq,Ne), Vin(Nq,Ne), Vout(Nq,Ne))
 
 nband = count(focc > 0)
@@ -181,8 +181,21 @@ do i = 1, size(S)
     S(i) = 1/sqrt(S(i))
 end do
 
-allocate(Hl(n,n,0:Lmax))
-call assemble_radial_H_setup(0, Lmax, xin, xe, ib, xiq, wtq, phihq, dphihq, Hl)
+allocate(H_kin_b(p + 1, n), H_cent_b(p + 1, n), H_V_b(p + 1, n), H_b(p + 1, n))
+allocate(S_band(p + 1, n))
+call assemble_radial_H_setup_band(xin, xe, ib, xiq, wtq, phihq, dphihq, &
+    H_kin_b, H_cent_b)
+S_band = 0
+do j = 1, n
+    do i = j, min(n, j + p)
+        S_band(1 + i - j, j) = S(i)*S(j)
+    end do
+end do
+allocate(D_prev(n, size(focc, 1), 0:Lmax), lam_prev(size(focc, 1), 0:Lmax))
+allocate(D_scaled(n, size(focc, 1)), has_prev(0:Lmax), eig_cache(0:Lmax))
+D_prev = 0
+lam_prev = 0
+has_prev = .false.
 
 allocate(eirange(2,0:Lmax))
 
@@ -192,14 +205,9 @@ do l = 0, Lmax
         if (focc(i,l) < tiny(1._dp)) cycle
         eimax = i
     end do
+    ! Request 1:eimax so index i is the i-th root. eimax < 1 is empty.
+    eirange(1, l) = 1
     eirange(2, l) = eimax
-
-    eimin = 1
-    do i = 1, size(focc,1)
-        if (focc(i,l) >= tiny(1._dp)) exit
-        eimin = i
-    end do
-    eirange(1, l) = eimin
 end do
 
 select case (mixing_scheme)
@@ -227,32 +235,30 @@ contains
     rho = 0
     idx = 0
     V = Vin - Z/xq
+    call assemble_radial_H_V_band(V, xin, xe, ib, xiq, wtq, phihq, H_V_b)
     do l = 0, Lmax
-
-        call assemble_radial_H_complete(V, xin, xe, ib, xiq, wtq, phihq, Hl(:,:,l), H)
-
-        do concurrent (i = 1:size(S), j = 1:size(S), i>=j)
-            H(i, j) = H(i, j)*S(i)*S(j)
-        end do
-
         eimin = eirange(1, l)
         eimax = eirange(2, l)
+        if (eimax < eimin) cycle
 
-        call solve_eig_irange(H, eimin, eimax, lam, D)
+        H_b = (H_kin_b + real(l*(l + 1), dp)*H_cent_b + H_V_b)*S_band
+        call solve_eig_band_warm(H_b, p, eimax, lam_prev(:, l), D_prev(:, :, l), &
+            has_prev(l), cache=eig_cache(l))
+        has_prev(l) = .true.
 
-        do i = 1, size(S)
-            D(i, eimin:eimax) = D(i, eimin:eimax)*S(i)
+        do i = 1, eimax
+            D_scaled(:, i) = D_prev(:, i, l)*S(:)
         end do
 
-        do i = eimin,eimax
+        do i = 1, eimax
             if (focc(i,l) < tiny(1._dp)) cycle
 
-            call c2fullc2(in, ib, D(:Nb,i), fullc)
+            call c2fullc2(in, ib, D_scaled(:Nb, i), fullc)
             call fe2quad_core(xe, xin, in, fullc, phihq, uq)
             rho = rho - focc(i,l)*(uq/xq)**2 / (4*pi)
 
             idx = idx + 1
-            eng(focc_idx(i,l)) = lam(i)
+            eng(focc_idx(i,l)) = lam_prev(i, l)
         end do
     end do
     if ( .not. (size(eng) == idx) ) then
