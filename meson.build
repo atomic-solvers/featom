@@ -1,4 +1,4 @@
-project('featom', 'fortran',
+project('featom', 'fortran', 'c',
         version:'0.1.0',
        default_options: ['wrap_mode=default',
                          'warning_level=3'])
@@ -10,6 +10,10 @@ _linkto = [] # All the sub-libraries
 _incdirs = [] # All the includes
 
 fc = meson.get_compiler('fortran')
+# radial_slater_integral_k uses a Kahan compensated sum (a*b*d - c).
+# gfortran -O3 contracts that to FMA unless -ffp-contract=off is set.
+_fp_contract = fc.get_supported_arguments(['-ffp-contract=off'])
+add_project_arguments(_fp_contract, language: 'fortran')
 
 # Platform detection
 host_system = host_machine.system()
@@ -26,11 +30,35 @@ endif
 # --------------------- Dependencies
 mkldep = dependency('mkl-dynamic-lp64-seq', required: false)
 if not mkldep.found()
+    blas = dependency('blas', required: false)
     lapack = dependency('lapack', required: true)
     _deps += [lapack]
+    if blas.found()
+        _deps += [blas]
+    endif
 else
     _deps += [mkldep]
 endif
+
+# rgsafemath >= 0.8.0. A system install wins; otherwise the wrap in
+# subprojects/ is built with these options.
+_rg_dep = dependency('rgsafemath', version: '>=0.8.0', required: false)
+_rg_f90_dep = dependency('rgsafemath_f90', version: '>=0.8.0', required: false)
+if not _rg_dep.found() or not _rg_f90_dep.found()
+    _rg_sp = subproject('rgsafemath',
+        default_options: ['build_tests=false',
+                          'build_fortran=true',
+                          'with_highway=disabled',
+                          'with_par=false',
+                          'werror=false'],
+        required: true)
+    _rg_dep = _rg_sp.get_variable('rgsafemath_dep')
+    _rg_f90_dep = _rg_sp.get_variable('rgsafemath_f90_dep')
+endif
+if not _rg_dep.version().version_compare('>=0.8.0')
+    error('rgsafemath >= 0.8.0 required, got ' + _rg_dep.version())
+endif
+_deps += [_rg_dep, _rg_f90_dep]
 
 # --------------------- Library
 subdir('src') # defines featom_dep

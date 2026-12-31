@@ -16,6 +16,7 @@ use states, only: get_atomic_states_nonrel_focc, get_atomic_states_rel_focc, &
     nlsf2focc, get_atomic_states_rel, nlf2focc, get_atomic_states_nonrel
 use energies, only: thomas_fermi_potential
 use iso_c_binding, only: c_double, c_int
+use rgsafemath, only: repro_sum
 implicit none
 private
 public solve_dirac, csolve_dirac, solve_dirac_eigenproblem
@@ -307,7 +308,7 @@ contains
     real(dp) :: E_c, E_band
     rho = -n
 
-    E_band = sum(fo * ks_energies)
+    E_band = repro_sum(fo * ks_energies)
     T_s = E_band + 4*pi * integrate2(xe, xiq, xiq1, wtq, wtq1, alpha, V_in * rho * R**2)
 
     E_ee = -2*pi * integrate2(xe, xiq, xiq1, wtq, wtq1, alpha, V_h * rho * R**2)

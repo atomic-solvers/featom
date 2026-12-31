@@ -18,6 +18,7 @@ use energies, only: thomas_fermi_potential
 use iso_c_binding, only: c_double, c_int
 use solvers, only: solve_eig_irange, solve_sym_setup
 use lapack, only: dsytrf, dsytrs
+use rgsafemath, only: repro_sum
 implicit none
 private
 public solve_schroed!, csolve_schroed, total_energy
@@ -313,7 +314,7 @@ real(dp) :: rho(size(n,1), size(n,2))
 real(dp) :: E_c, E_band
 rho = -n
 
-E_band = sum(fo * ks_energies)
+E_band = repro_sum(fo * ks_energies)
 T_s = E_band + 4*pi * integrate(xe, wtq, V_in * rho * R**2)
 
 E_ee = -2*pi * integrate(xe, wtq, V_h * rho * R**2)

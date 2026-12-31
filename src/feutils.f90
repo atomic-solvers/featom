@@ -3,6 +3,7 @@ module feutils
 ! Based on code written by John E. Pask, LLNL.
 use types
 use quadrature, only: gauss_pts, gauss_wts, lobatto_wts, lobatto_pts
+use rgsafemath, only: repro_sum
 use solvers, only: solve_sym
 implicit none
 private
@@ -452,9 +453,9 @@ do ie = 1, Ne ! sum over elements
     do i = 1, p+1
         do j = 1, p+1
             A(in(i,ie), in(j,ie)) = A(in(i,ie), in(j,ie)) + &
-                sum(wtq*phihq(:, i)*phihq(:, j)*jac)
+                repro_sum(wtq*phihq(:, i)*phihq(:, j)*jac)
         end do
-        f(in(i,ie)) = f(in(i,ie)) + sum(wtq*phihq(:, i)*uq(:, ie)*jac)
+        f(in(i,ie)) = f(in(i,ie)) + repro_sum(wtq*phihq(:, i)*uq(:, ie)*jac)
     end do
 end do
 ! Solve A x = f
@@ -513,9 +514,9 @@ do ie = 1, Ne ! sum over elements
     do i = 1, p+1
         do j = 1, p+1
             A(in(i,ie), in(j,ie)) = A(in(i,ie), in(j,ie)) + &
-                sum(wtq*phihq(:, i)*phihq(:, j)*jac)
+                repro_sum(wtq*phihq(:, i)*phihq(:, j)*jac)
         end do
-        f(in(i,ie)) = f(in(i,ie)) + sum(wtq*phihq(:, i)*uq(:, ie)*jac)
+        f(in(i,ie)) = f(in(i,ie)) + repro_sum(wtq*phihq(:, i)*uq(:, ie)*jac)
     end do
 end do
 ! Solve A x = f
@@ -682,42 +683,25 @@ do k = 1, size(xin)
 end do
 end function
 
-pure real(dp) function sum_neumaier(a) result(s)
-! Compensated sum (Neumaier). Dirac matrix elements and the Hartree source
-! are integrals of terms that span the rest energy and the nuclear cusp.
-! A plain SUM only resolves a few ulps of the largest addend, and its
-! reduction order is not stable across libgfortran versions. That moves
-! the uranium total energy by about 1e-8. The running correction keeps
-! the residual that a sequential add would lose.
+real(dp) function sum_neumaier(a) result(s)
+! Bit-for-bit reproducible compensated sum. repro_sum is bind(C), so this
+! wrapper is not pure.
 real(dp), intent(in) :: a(:)
-real(dp) :: c, t
-integer :: i
-s = 0
-c = 0
-do i = 1, size(a)
-    t = s + a(i)
-    if (abs(s) >= abs(a(i))) then
-        c = c + (s - t) + a(i)
-    else
-        c = c + (a(i) - t) + s
-    end if
-    s = t
-end do
-s = s + c
+s = repro_sum(a)
 end function
 
 real(dp) function integrate(xe, wtq, uq) result(r)
 ! Computes the integral of the function 'uq' given at quadrature points
 real(dp), intent(in) :: xe(:), wtq(:), uq(:,:)
-real(dp) :: xa, xb, jac
-integer :: e
-r = 0
-do e = 1, size(xe)-1
-    xa = xe(e)
-    xb = xe(e+1)
-    jac = (xb-xa)/2  ! affine mapping
-    r = r + sum(uq(:,e)*wtq*jac)
+real(dp) :: jac
+real(dp) :: elem(size(xe)-1)
+integer :: e, ne
+ne = size(xe) - 1
+do e = 1, ne
+    jac = (xe(e+1) - xe(e))/2
+    elem(e) = repro_sum(uq(:, e)*wtq*jac)
 end do
+r = repro_sum(elem)
 end function
 
 real(dp) function integrate2(xe, xiq, xiq_gj, wtq, wtq_gj, zeta, uq) result(r)
@@ -725,21 +709,24 @@ real(dp) function integrate2(xe, xiq, xiq_gj, wtq, wtq_gj, zeta, uq) result(r)
 ! xiq_gj are Gauss-Jacobi quadrature points for the first element
 ! xiq are Gauss-Legendre quadrature points for the rest
 real(dp), intent(in) :: xe(:), xiq(:), xiq_gj(:), wtq(:), wtq_gj(:), uq(:,:), zeta
-real(dp) :: xa, xb, jac
-real(dp) :: xq(size(xiq))
-integer :: e
-r = 0
-do e = 1, size(xe)-1
-    xa = xe(e)
-    xb = xe(e+1)
-    jac = (xb-xa)/2  ! affine mapping
-    xq = (xiq_gj + 1)*jac
+real(dp) :: jac
+real(dp) :: elem(size(xe)-1)
+real(dp) :: term(size(uq, 1))
+integer :: e, ne, nq
+ne = size(xe) - 1
+nq = size(uq, 1)
+if (size(xiq) /= nq .or. size(wtq) /= nq) &
+    error stop "integrate2: quadrature length does not match uq"
+do e = 1, ne
+    jac = (xe(e+1) - xe(e))/2
     if (e == 1 .and. zeta > -1) then
-        r = r + sum(uq(:,e)*xq**(-zeta)*jac**zeta*wtq_gj*jac)
+        term = uq(:, e)*((xiq_gj + 1)*jac)**(-zeta)*jac**zeta*wtq_gj*jac
     else
-        r = r + sum(uq(:,e)*wtq*jac)
+        term = uq(:, e)*wtq*jac
     end if
+    elem(e) = repro_sum(term)
 end do
+r = repro_sum(elem)
 end function
 
 end module
