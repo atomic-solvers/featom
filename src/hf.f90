@@ -3,7 +3,7 @@ module hf
 use types, only: dp
 use feutils, only: define_connect, get_quad_pts, get_parent_quad_pts_wts, &
                    get_parent_nodes, c2fullc2, fe2quad_core, get_nodes, &
-                   integrate, phih_array, dphih_array
+                   integrate, tabulate_phih_dphih
 use fe,     only: assemble_radial_S, assemble_radial_H_setup, &
                    assemble_radial_H_complete
 use constants, only: pi
@@ -35,7 +35,7 @@ subroutine solve_hf_schroed(Z, p, xiq, wtq, xe, eps, energies, Etot, V, DOFs)
     real(dp), allocatable :: xq(:, :), phihq(:,:), dphihq(:,:)
     real(dp), allocatable :: phihq_p(:,:), dphihq_p(:,:)
 
-    integer :: n, Lmax, l, i, al, eimax, iter
+    integer :: n, Lmax, l, i, eimax, iter
     integer, allocatable :: no(:), lo(:), focc_idx(:,:)
     real(dp), allocatable :: focc(:,:), fo(:), fo_idx(:), focc_idx_r(:,:)
 
@@ -76,10 +76,7 @@ subroutine solve_hf_schroed(Z, p, xiq, wtq, xe, eps, energies, Etot, V, DOFs)
     allocate(xn(Nn));    call get_nodes(xe, xin, xn)
 
     allocate(phihq(Nq,p+1), dphihq(Nq,p+1))
-    do al=1, p+1
-        call phih_array(xin,  al, xiq, phihq(:,al))
-        call dphih_array(xin, al, xiq, dphihq(:,al))
-    end do
+    call tabulate_phih_dphih(xin, xiq, phihq, dphihq)
 
     use_green_poisson = (abs(xe(1)) <= tiny(1.0_dp))
     if (use_green_poisson) then
@@ -93,10 +90,7 @@ subroutine solve_hf_schroed(Z, p, xiq, wtq, xe, eps, energies, Etot, V, DOFs)
         if (Nn_p /= maxval(in_p)) error stop 'Wrong size for Nn_p'
         allocate(xn_p(Nn_p));   call get_nodes(xe, xin_p, xn_p)
         allocate(phihq_p(Nq,pp+1), dphihq_p(Nq,pp+1))
-        do al=1, pp+1
-            call phih_array(xin_p,  al, xiq, phihq_p(:,al))
-            call dphih_array(xin_p, al, xiq, dphihq_p(:,al))
-        end do
+        call tabulate_phih_dphih(xin_p, xiq, phihq_p, dphihq_p)
         allocate(AB_p(pp + 1, Nb_p))
         call assemble_poisson_A_band(xin_p, xe, ib_p, xiq, wtq, dphihq_p, AB_p)
         call solve_spd_band_setup(AB_p, pp)

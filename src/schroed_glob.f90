@@ -3,8 +3,8 @@ module schroed_glob
 use types, only: dp
 use mesh, only: meshexp
 use feutils, only: define_connect, get_quad_pts, get_parent_quad_pts_wts, &
-        get_parent_nodes, phih, dphih, c2fullc2, fe2quad_core, get_nodes, &
-        integrate, proj_fn, phih_array, dphih_array
+        get_parent_nodes, c2fullc2, fe2quad_core, get_nodes, &
+        integrate, tabulate_phih_dphih
 use linalg, only: eigh
 use fe, only: assemble_radial_H, assemble_radial_S, assemble_radial_H_setup, &
         assemble_radial_H_complete
@@ -64,7 +64,7 @@ integer, allocatable :: in_p(:, :), ib_p(:, :)
 
 integer :: Ne, Nb, Nn, Nb_p, Nn_p, pp
 real(dp) :: rmin, rmax
-integer :: l, i, j, Lmax, al, eimin, eimax
+integer :: l, i, j, Lmax, eimin, eimax
 real(dp) :: c
 real(dp), allocatable :: focc(:,:), focc_idx_r(:,:), tmp(:)
 real(dp) :: scf_alpha, scf_L2_eps, scf_eig_eps
@@ -133,10 +133,7 @@ call get_nodes(xe, xin, xn)
 allocate(phihq(Nq, p+1))
 allocate(dphihq(Nq, p+1))
 ! tabulate parent basis at quadrature points
-do al = 1, p+1
-    call phih_array(xin, al, xiq, phihq(:, al))
-    call dphih_array(xin, al, xiq, dphihq(:, al))
-end do
+call tabulate_phih_dphih(xin, xiq, phihq, dphihq)
 
 use_green_poisson = (abs(xe(1)) <= tiny(1.0_dp))
 if (use_green_poisson) then
@@ -156,10 +153,7 @@ else
     call get_nodes(xe, xin_p, xn_p)
     allocate(phihq_p(Nq, pp+1))
     allocate(dphihq_p(Nq, pp+1))
-    do al = 1, pp+1
-        call phih_array(xin_p, al, xiq, phihq_p(:, al))
-        call dphih_array(xin_p, al, xiq, dphihq_p(:, al))
-    end do
+    call tabulate_phih_dphih(xin_p, xiq, phihq_p, dphihq_p)
     allocate(AB_p(pp + 1, Nb_p))
     call assemble_poisson_A_band(xin_p, xe, ib_p, xiq, wtq, dphihq_p, AB_p)
     call solve_spd_band_setup(AB_p, pp)

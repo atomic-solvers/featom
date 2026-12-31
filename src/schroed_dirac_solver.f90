@@ -3,7 +3,7 @@ use types, only: dp
 use mesh, only: meshexp
 use dirac, only: solve_dirac_eigenproblem
 use feutils, only: define_connect, get_quad_pts, get_parent_quad_pts_wts, &
-        get_parent_nodes, phih_array, dphih_array, c2fullc2, &
+        get_parent_nodes, tabulate_phih_dphih, c2fullc2, &
         fe2quad_core
 use fe, only: assemble_radial_S, assemble_radial_H
 use GaussJacobiQuad, only: gauss_jacobi_rule
@@ -26,7 +26,7 @@ contains
         focc(:,:), rho1(:,:), xiq_gj(:,:), wtq_gj(:,:)
     integer, allocatable :: in(:,:), ib(:,:), focc_idx(:,:)
     real(dp) :: rmin
-    integer :: al, i, j, l, k, ind, kappa, Nb, Nn, idx, Lmin2, Lmax
+    integer :: i, j, l, k, ind, kappa, Nb, Nn, idx, Lmin2, Lmax
     real(dp) :: E_dirac_shift
     rmin = 0
     if (dirac_int == 1) then
@@ -42,10 +42,7 @@ contains
     call get_quad_pts(xe, xiq, xq)
 
     ! tabulate parent basis at quadrature points
-    do al = 1, p+1
-        call phih_array(xin, al, xiq, phihq(:, al))
-        call dphih_array(xin, al, xiq, dphihq(:, al))
-    end do
+    call tabulate_phih_dphih(xin, xiq, phihq, dphihq)
 
     call define_connect(1, 1, Ne, p, in, ib)
     if (dirac_int == 1 .and. alpha_int == -1) then
@@ -128,9 +125,15 @@ contains
         do kappa = Lmin2, Lmax
             if (kappa == 0) cycle
             if (alpha_j(kappa) > -1) then
-                call gauss_jacobi_rule(Nq, 0.0_dp, alpha_j(kappa), xiq1, wtq1)
-                xiq_gj(:,kappa) = xiq1
-                wtq_gj(:,kappa) = wtq1
+                if (kappa > 0 .and. -kappa >= Lmin2 &
+                        .and. abs(alpha_j(kappa) - alpha_j(-kappa)) <= 1.0e-15_dp) then
+                    xiq_gj(:, kappa) = xiq_gj(:, -kappa)
+                    wtq_gj(:, kappa) = wtq_gj(:, -kappa)
+                else
+                    call gauss_jacobi_rule(Nq, 0.0_dp, alpha_j(kappa), xiq1, wtq1)
+                    xiq_gj(:, kappa) = xiq1
+                    wtq_gj(:, kappa) = wtq1
+                end if
             end if
             if (kappa < 0) then
                 l = -kappa-1
