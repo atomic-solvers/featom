@@ -6,7 +6,7 @@ use feutils, only: define_connect, get_quad_pts, get_parent_quad_pts_wts, &
         get_parent_nodes, phih_array, dphih_array, c2fullc2, &
         fe2quad_core
 use fe, only: assemble_radial_S, assemble_radial_H
-use gjp_gw, only: gauss_jacobi_gw
+use GaussJacobiQuad, only: gauss_jacobi_rule
 use linalg, only: eigh
 implicit none
 
@@ -128,7 +128,7 @@ contains
         do kappa = Lmin2, Lmax
             if (kappa == 0) cycle
             if (alpha_j(kappa) > -1) then
-                call gauss_jacobi_gw(Nq, 0.0_dp, alpha_j(kappa), xiq1, wtq1)
+                call gauss_jacobi_rule(Nq, 0.0_dp, alpha_j(kappa), xiq1, wtq1)
                 xiq_gj(:,kappa) = xiq1
                 wtq_gj(:,kappa) = wtq1
             end if

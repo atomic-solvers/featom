@@ -3,7 +3,7 @@ program test_poisson_green
 ! (singular Dirac element-1 and smooth rmin=0) and banded FE Poisson solver.
 use types, only: dp
 use mesh, only: meshexp
-use gjp_gw, only: gauss_jacobi_gw
+use GaussJacobiQuad, only: gauss_jacobi_rule
 use feutils, only: get_parent_quad_pts_wts, get_parent_nodes, define_connect, &
     get_quad_pts, integrate, integrate2, phih_array, dphih_array
 use hartree_screening, only: poisson_gj_cache_t, poisson_gj_setup, &
@@ -13,6 +13,7 @@ use solvers, only: solve_sym_setup, solve_spd_band_setup
 implicit none
 
 call check_dirac_poisson_green(64)
+call check_dirac_poisson_green(96)
 call check_smooth_poisson_green(48)
 call check_banded_poisson_matches_dense()
 
@@ -39,7 +40,7 @@ xe_p(2:) = meshexp(0.005_dp, 30.0_dp, 600.0_dp, ne_p - 1)
 allocate(xiq_p(nq_in), wtq_p(nq_in), xiq1_p(nq_in), wtq1_p(nq_in))
 allocate(xq_p(nq_in, ne_p), f_p(nq_in, ne_p), v_ex(nq_in, ne_p), v_num(nq_in, ne_p))
 call get_parent_quad_pts_wts(1, nq_in, xiq_p, wtq_p)
-call gauss_jacobi_gw(nq_in, 0.0_dp, zeta_p, xiq1_p, wtq1_p)
+call gauss_jacobi_rule(nq_in, 0.0_dp, zeta_p, xiq1_p, wtq1_p)
 call get_quad_pts(xe_p, xiq_p, xq_p)
 call get_quad_pts(xe_p(1:2), xiq1_p, xq_p(:, 1:1))
 

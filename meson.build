@@ -58,7 +58,19 @@ endif
 if not _rg_dep.version().version_compare('>=0.8.0')
     error('rgsafemath >= 0.8.0 required, got ' + _rg_dep.version())
 endif
-_deps += [_rg_dep, _rg_f90_dep]
+_gjp_opts = ['fcoarray=single']
+_gjp_dep = dependency('gaussjacobiquad', version: '>=0.5.1',
+    default_options: _gjp_opts, required: false)
+if not _gjp_dep.found()
+    _gjp_sp = subproject('gaussjacobiquad',
+        default_options: _gjp_opts,
+        required: true)
+    _gjp_dep = _gjp_sp.get_variable('gaussjacobiquad_dep')
+endif
+if not _gjp_dep.version().version_compare('>=0.5.1')
+    error('gaussjacobiquad >= 0.5.1 required, got ' + _gjp_dep.version())
+endif
+_deps += [_rg_dep, _rg_f90_dep, _gjp_dep]
 
 # --------------------- Library
 subdir('src') # defines featom_dep
@@ -85,6 +97,7 @@ test_array = [#
   ['HFSchroedFast', 'testHFSchroedFast', 'test_hf_schroed.f90'],
   ['XC', 'testXC', 'test_xc.f90'],
   ['PoissonGreen', 'testPoissonGreen', 'test_poisson_green.f90'],
+  ['HighOrderQuadrature', 'testHighOrderQuadrature', 'test_high_order_quadrature.f90'],
              ]
 # meson test runs these concurrently. CI links the pthread OpenBLAS
 # (libopenblas-dev), which starts one thread per core in every process,

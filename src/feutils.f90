@@ -2,7 +2,7 @@ module feutils
 ! Various Finite Element (FE) utilities
 ! Based on code written by John E. Pask, LLNL.
 use types
-use quadrature, only: gauss_pts, gauss_wts, lobatto_wts, lobatto_pts
+use quadrature, only: gauss_pts_wts, lobatto_pts, lobatto_pts_wts
 use rgsafemath, only: repro_sum
 use lapack, only: dgemm
 use solvers, only: solve_sym, solve_sym_setup, solve_sym2
@@ -25,13 +25,14 @@ integer, intent(in) :: qtype      ! type of quadrature: 1= Gauss, 2= Lobatto
 integer, intent(in) :: Nq         ! number or quadrature points/weights
 real(dp), intent(out) :: xiq(:)   ! quadrature points
 real(dp), intent(out) :: wtq(:)   ! quadrature weights
+if (size(xiq) /= Nq .or. size(wtq) /= Nq) then
+    error stop "get_parent_quad_pts_wts: output array length must equal Nq"
+end if
 select case(qtype)
     case(1)  ! Gauss
-        xiq = gauss_pts(Nq)
-        wtq = gauss_wts(Nq)
+        call gauss_pts_wts(Nq, xiq, wtq)
     case(2)  ! Lobatto
-        xiq = lobatto_pts(Nq)
-        wtq = lobatto_wts(Nq)
+        call lobatto_pts_wts(Nq, xiq, wtq)
     case default
         error stop "Invalid quadrature type."
 end select

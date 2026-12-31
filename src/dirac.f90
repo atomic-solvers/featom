@@ -4,7 +4,7 @@ use types, only: dp
 use feutils, only: define_connect, get_quad_pts, get_parent_nodes, &
     c2fullc2, fe2quad_core, fe2quad_gj_core, get_nodes, &
     phih_array, dphih_array, proj_fn_setup, integrate2
-use gjp_gw, only: gauss_jacobi_gw
+use GaussJacobiQuad, only: gauss_jacobi_rule
 use fe, only: assemble_radial_dirac_setup, assemble_radial_dirac_H_update
 use constants, only: pi, c => c_1986
 use hartree_screening, only: poisson_gj_cache_t, poisson_gj_setup, &
@@ -237,7 +237,7 @@ allocate(xiq_gj(Nq, Lmin:Lmax), wtq_gj(Nq, Lmin:Lmax))
 do kappa = Lmin, Lmax
     if (kappa == 0) cycle
     if (alpha_j(kappa) > -1.0_dp) then
-        call gauss_jacobi_gw(Nq, 0.0_dp, alpha_j(kappa), &
+        call gauss_jacobi_rule(Nq, 0.0_dp, alpha_j(kappa), &
             xiq_gj(:, kappa), wtq_gj(:, kappa))
     else
         xiq_gj(:, kappa) = xiq

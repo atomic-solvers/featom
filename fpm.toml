@@ -4,6 +4,8 @@ license = "MIT"
 author = "Ondrej Certik, John E. Pask, Isuru Fernando, Rohit Goswami, N. Sukumar, Lee. A. Collins, Gianmarco Manzini, Jiri Vackar"
 maintainer = "ondrej@certik.us"
 copyright = "Copyright 2023, featom developers"
+[dependencies]
+GaussJacobiQuad = { git = "https://github.com/HaoZeke/GaussJacobiQuad.git", tag = "v0.5.1" }
 [build]
 auto-executables = true
 auto-tests = true
