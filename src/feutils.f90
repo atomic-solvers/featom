@@ -4,15 +4,16 @@ module feutils
 use types
 use quadrature, only: gauss_pts, gauss_wts, lobatto_wts, lobatto_pts
 use rgsafemath, only: repro_sum
-use solvers, only: solve_sym
+use lapack, only: dgemm
+use solvers, only: solve_sym, solve_sym_setup, solve_sym2
 implicit none
 private
 public get_nodes, define_connect, get_quad_pts, define_connect_n, &
     define_connect_np, get_parent_quad_pts_wts, &
-    fe2quad, fe2quad_core, c2fullc, c2fullc2, fe_evaluate, calc_proj_error, &
-    get_parent_nodes, phih, dphih, dphih_array, phih_array, ddphih, &
-    quad_gauss, quad_lobatto, integrate, proj_fn, integrate2, fe2quad_gj, &
-    sum_neumaier
+    fe2quad, fe2quad_core, fe2quad_gj_core, c2fullc, c2fullc2, fe_evaluate, &
+    calc_proj_error, get_parent_nodes, phih, dphih, dphih_array, phih_array, &
+    ddphih, quad_gauss, quad_lobatto, integrate, proj_fn, proj_fn_setup, &
+    integrate2, fe2quad_gj, sum_neumaier
 
 integer, parameter :: quad_gauss = 1, quad_lobatto = 2
 
@@ -251,15 +252,20 @@ real(dp), intent(in) :: fullu(:)  ! FE coefficient representatin of fullu: full 
 real(dp), intent(in) :: phihq(:, :)  ! parent basis at quadrature points
 real(dp), intent(out) :: uq(:,:)  ! quadrature-grid representatin of fullu
    ! uq(i,j) = value at ith quadrature point of jth element
-integer :: ie, iln                ! element, local node
+integer :: ne, nq, p1, ie, iln
+real(dp), allocatable :: coeff(:,:)
 
-! evaluate at quad points in each element
-do ie = 1, size(xe)-1
-    uq(:, ie) = 0
-    do iln = 1, size(xin)
-        uq(:, ie) = uq(:, ie) + fullu(in(iln, ie)) * phihq(:, iln)
+ne = size(xe) - 1
+nq = size(phihq, 1)
+p1 = size(xin)
+allocate(coeff(p1, ne))
+do ie = 1, ne
+    do iln = 1, p1
+        coeff(iln, ie) = fullu(in(iln, ie))
     end do
 end do
+call dgemm('N', 'N', nq, ne, p1, 1.0_dp, phihq, nq, coeff, p1, 0.0_dp, &
+    uq, nq)
 end subroutine
 
 
@@ -281,26 +287,44 @@ real(dp) :: phihq(size(xiq), size(xin)) ! parent basis fn values at quadrature p
    ! phihq(i,j) = value of jth function at ith quadrature point
 real(dp) :: phihq1(size(xiq), size(xin)) ! parent basis fn values at quadrature points:
    ! phihq(i,j) = value of jth function at ith quadrature point
-integer :: ie, iln, iq                ! element, local node, quad point indices
+integer :: iln                       ! local node index
 
 ! tabulate parent basis at quadrature points
 do iln = 1, size(xin)
-    do iq = 1, size(xiq)
-        phihq(iq, iln)  = phih(xin, iln, xiq(iq))
-        phihq1(iq, iln) = phih(xin, iln, xiq1(iq))
-    end do
+    call phih_array(xin, iln, xiq, phihq(:, iln))
+    call phih_array(xin, iln, xiq1, phihq1(:, iln))
 end do
-! evaluate at quad points in each element
-do ie = 1, size(xe)-1
-    uq(:, ie) = 0
-    do iln = 1, size(xin)
-        if (ie == 1) then
-            uq(:, ie) = uq(:, ie) + fullu(in(iln, ie)) * phihq1(:, iln)
-        else
-            uq(:, ie) = uq(:, ie) + fullu(in(iln, ie)) * phihq(:, iln)
-        end if
+call fe2quad_gj_core(xe, xin, in, fullu, phihq, phihq1, uq)
+end subroutine
+
+subroutine fe2quad_gj_core(xe, xin, in, fullu, phihq, phihq1, uq)
+! Element 1 uses the Gauss-Jacobi parent table phihq1. Later elements share phihq.
+real(dp), intent(in) :: xe(:)
+real(dp), intent(in) :: xin(:)
+integer, intent(in) :: in(:,:)
+real(dp), intent(in) :: fullu(:)
+real(dp), intent(in) :: phihq(:, :)
+real(dp), intent(in) :: phihq1(:, :)
+real(dp), intent(out) :: uq(:,:)
+integer :: ne, nq, p1, ie, iln
+real(dp), allocatable :: coeff(:,:), uloc(:,:)
+
+ne = size(xe) - 1
+nq = size(phihq, 1)
+p1 = size(xin)
+if (ne < 1) return
+uq(:, 1) = matmul(phihq1, fullu(in(:, 1)))
+if (ne >= 2) then
+    allocate(coeff(p1, ne - 1), uloc(nq, ne - 1))
+    do ie = 2, ne
+        do iln = 1, p1
+            coeff(iln, ie - 1) = fullu(in(iln, ie))
+        end do
     end do
-end do
+    call dgemm('N', 'N', nq, ne - 1, p1, 1.0_dp, phihq, nq, coeff, p1, &
+        0.0_dp, uloc, nq)
+    uq(:, 2:ne) = uloc
+end if
 end subroutine
 
 subroutine c2fullc(in, ib, c, fullc)
@@ -461,6 +485,50 @@ end do
 ! Solve A x = f
 x = solve_sym(A, f)
 call fe2quad(xe,xin,xiq2,in,x,uq2)
+end subroutine
+
+subroutine proj_fn_setup(p, xe, xiq, wtq, xiq2, P_mat)
+! L2 projection matrix on one element: uq2(:,1) = matmul(P_mat, uq(:,1))
+! matches proj_fn for xe(1:2).
+integer, intent(in) :: p
+real(dp), intent(in) :: xe(:)
+real(dp), intent(in) :: xiq(:), wtq(:), xiq2(:)
+real(dp), intent(out) :: P_mat(:,:)
+integer :: nq, nq2, p1, i, j, q
+real(dp) :: xin(p+1), jac
+real(dp), allocatable :: phihq(:,:), phihq2(:,:), A(:,:), R(:,:), X(:,:)
+integer, allocatable :: ipiv(:)
+
+if (.not. p >= 1) error stop "p >= 1 required"
+if (size(xe) /= 2) error stop "proj_fn_setup requires one element"
+nq = size(xiq)
+nq2 = size(xiq2)
+p1 = p + 1
+if (size(wtq) /= nq) error stop "proj_fn_setup: wtq length"
+if (size(P_mat, 1) /= nq2 .or. size(P_mat, 2) /= nq) &
+    error stop "proj_fn_setup: P_mat shape"
+
+call get_parent_nodes(2, p, xin)
+allocate(phihq(nq, p1), phihq2(nq2, p1))
+do i = 1, p1
+    call phih_array(xin, i, xiq, phihq(:, i))
+    call phih_array(xin, i, xiq2, phihq2(:, i))
+end do
+jac = (xe(2) - xe(1))/2
+allocate(A(p1, p1), R(p1, nq), X(p1, nq), ipiv(p1))
+do j = 1, p1
+    do i = j, p1
+        A(i, j) = repro_sum(wtq*phihq(:, i)*phihq(:, j)*jac)
+        if (i /= j) A(j, i) = A(i, j)
+    end do
+    R(j, :) = wtq*phihq(:, j)*jac
+end do
+call solve_sym_setup(A, ipiv)
+do q = 1, nq
+    X(:, q) = solve_sym2(A, R(:, q), ipiv)
+end do
+call dgemm('N', 'N', nq2, nq, p1, 1.0_dp, phihq2, nq2, X, p1, 0.0_dp, &
+    P_mat, nq2)
 end subroutine
 
 function calc_proj_error(p, xe, xiq, wtq, uq) result(error)
