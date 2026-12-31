@@ -80,13 +80,14 @@ ex = -3/(4*pi) * (3*pi**2*n)**(1.0_dp/3)
 Vx = 4*ex/3
 
 if (relat) then
+    if (.not. (c_light > 0.0_dp)) error stop "xc_vwn: speed of light must be positive"
     beta = -4 * pi * ex / (3 * c_light)
-    if (abs(beta) <= 1.0e-2_dp) then
+    if (beta <= 1.0e-2_dp) then
         call rlda_small_beta(beta, R, S)
     else
         mu = sqrt(1 + beta**2)
-        R = 1 - 3 * ((beta * mu - log(beta + mu)) / (beta ** 2))**2 / 2
-        S = 3 * log(beta + mu) / (2 * beta * mu) - 1.0_dp/2
+        R = 1 - 3 * ((beta * mu - asinh(beta)) / (beta ** 2))**2 / 2
+        S = 3 * asinh(beta) / (2 * beta * mu) - 1.0_dp/2
     end if
 
     ex = ex * R
@@ -221,18 +222,15 @@ end subroutine
 
 pure subroutine rlda_small_beta(beta, R, S)
 ! MacDonald-Vosko factors for abs(beta) <= 1e-2.
-! Even series through beta**8. At beta = 1e-2 this matches real128 to 1 ulp.
+! Even series through beta**8 in Horner form. At beta = 1e-2 this matches real128 to 1 ulp.
 real(dp), intent(in) :: beta
 real(dp), intent(out) :: R, S
-real(dp) :: b2, b4, b6, b8
-b2 = beta*beta
-b4 = b2*b2
-b6 = b4*b2
-b8 = b4*b4
-R = 1.0_dp - (2.0_dp/3.0_dp)*b2 + (2.0_dp/5.0_dp)*b4 &
-    - (48.0_dp/175.0_dp)*b6 + (64.0_dp/315.0_dp)*b8
-S = 1.0_dp - b2 + (4.0_dp/5.0_dp)*b4 - (24.0_dp/35.0_dp)*b6 &
-    + (64.0_dp/105.0_dp)*b8
+real(dp) :: b2
+b2 = beta * beta
+R = 1.0_dp + b2 * (-(2.0_dp/3.0_dp) + b2 * ((2.0_dp/5.0_dp) &
+    + b2 * (-(48.0_dp/175.0_dp) + b2 * (64.0_dp/315.0_dp))))
+S = 1.0_dp + b2 * (-1.0_dp + b2 * ((4.0_dp/5.0_dp) &
+    + b2 * (-(24.0_dp/35.0_dp) + b2 * (64.0_dp/105.0_dp))))
 end subroutine
 
 end module
