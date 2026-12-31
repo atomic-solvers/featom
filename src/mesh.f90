@@ -15,6 +15,73 @@ public meshexp, meshexp_der, get_meshexp_pars, meshexp_der2, &
 
 contains
 
+pure real(dp) function one_m_exp_neg(y) result(z)
+    ! 1 - exp(-y) for y >= 0 without subtractive cancellation near y = 0.
+    real(dp), intent(in) :: y
+    if (y < 0.7_dp) then
+        z = 2.0_dp * sinh(0.5_dp * y) * exp(-0.5_dp * y)
+    else
+        z = 1.0_dp - exp(-y)
+    end if
+end function
+
+pure subroutine mesh_uniform(rmin, rmax, n, mesh)
+    real(dp), intent(in) :: rmin, rmax
+    integer, intent(in) :: n
+    real(dp), intent(out) :: mesh(:)
+    integer :: i
+    real(dp) :: h
+    h = (rmax - rmin) / real(n, dp)
+    mesh(1) = rmin
+    mesh(n + 1) = rmax
+    do i = 2, n
+        mesh(i) = rmin + h * real(i - 1, dp)
+    end do
+end subroutine
+
+pure subroutine mesh_geom(rmin, rmax, a, n, mesh)
+    real(dp), intent(in) :: rmin, rmax, a
+    integer, intent(in) :: n
+    real(dp), intent(out) :: mesh(:)
+    integer :: i, k
+    real(dp) :: beta, span, frac, denom
+    beta = log(a) / real(n - 1, dp)
+    span = rmax - rmin
+    if (.not. (beta > 0.0_dp .or. beta < 0.0_dp)) then
+        call mesh_uniform(rmin, rmax, n, mesh)
+        return
+    end if
+    if (a > 1.0_dp) then
+        denom = one_m_exp_neg(beta * real(n, dp))
+        if (.not. (denom > 0.0_dp)) then
+            call mesh_uniform(rmin, rmax, n, mesh)
+            return
+        end if
+        mesh(1) = rmin
+        mesh(n + 1) = rmax
+        do i = 2, n
+            k = i - 1
+            frac = exp(beta * real(k - n, dp)) * one_m_exp_neg(beta * real(k, dp)) / denom
+            mesh(i) = rmin + span * frac
+        end do
+    else
+        beta = -beta
+        denom = one_m_exp_neg(beta * real(n, dp))
+        if (.not. (denom > 0.0_dp)) then
+            call mesh_uniform(rmin, rmax, n, mesh)
+            return
+        end if
+        mesh(1) = rmin
+        mesh(n + 1) = rmax
+        do i = 2, n
+            k = i - 1
+            frac = one_m_exp_neg(beta * real(k, dp)) / denom
+            mesh(i) = rmin + span * frac
+        end do
+    end if
+end subroutine
+
+
 !> @brief This function generates an exponential mesh of N elements on @f$ [r_{\mathrm{min}}, r_{\mathrm{max}}] @f$
 !> @param[in] rmin Inclusive endpoint
 !> @param[in] rmax Inclusive endpoint
@@ -22,7 +89,7 @@ contains
 !>  controls the mesh spacing. Must satisfy @f$ a > 0 @f$. For @f$ a == 1 @f$ a uniform mesh is
 !>  returned. For @f$ a > 1 @f$ this is the largest/smallest ratio.
 !> @param[in] N The number of elements in the mesh.
-!> @returns mesh The generated mesh as an array of N+1 one elements
+!> @returns mesh The generated mesh as an array of N+1 points
 !>
 !> @details Every exponential mesh is fully determined by the set of parameters
 !> `(rmin, rmax, a, N)`. Use the @ref get_meshexp_pars() subroutine to obtain them
@@ -42,29 +109,18 @@ integer, intent(in) :: N
 ! The generated mesh:
 real(dp) :: mesh(N+1)
 
-integer :: i
-real(dp) :: alpha, beta
-if (a < 0) then
-    error stop "meshexp: a > 0 required"
-else if (abs(a - 1) < tiny(1._dp)) then
-    alpha = (rmax - rmin) / N
-    do i = 1, N+1
-        mesh(i) = alpha * (i-1.0_dp) + rmin
-    end do
-else
-    if (N > 1) then
-        beta = log(a) / (N-1)
-        alpha = (rmax - rmin) / (exp(beta*N) - 1)
-        do i = 1, N+1
-            mesh(i) = alpha * (exp(beta*(i-1)) - 1) + rmin
-        end do
-    else if (N == 1) then
-        mesh(1) = rmin
-        mesh(2) = rmax
-    else
-        error stop "meshexp: N >= 1 required"
-    end if
+if (.not. (a > 0.0_dp .and. a <= huge(1.0_dp))) error stop "meshexp: finite a > 0 required"
+if (N < 1) error stop "meshexp: N >= 1 required"
+if (N == 1) then
+    mesh(1) = rmin
+    mesh(2) = rmax
+    return
 end if
+if (.not. (a > 1.0_dp .or. a < 1.0_dp)) then
+    call mesh_uniform(rmin, rmax, N, mesh)
+    return
+end if
+call mesh_geom(rmin, rmax, a, N, mesh)
 end function
 
 !> @brief Generates the first derivative dR/dt where R(t) is the mesh returned by @ref meshexp()
@@ -74,7 +130,7 @@ end function
 !>  controls the mesh spacing. Must satisfy @f$ a > 0 @f$. For @f$ a == 1 @f$ a uniform mesh is
 !>  returned. For @f$ a > 1 @f$ this is the largest/smallest ratio.
 !> @param[in] N The number of elements in the mesh.
-!> @returns Rp(N+1) The first derivative w.r.t time for the mesh as an array of N+1 one elements
+!> @returns Rp(N+1) The first derivative w.r.t time for the mesh as an array of N+1 points
 !>
 !> @details The input parameters are the same as for @ref meshexp().
 !> The variable "t" is defined by:
@@ -88,33 +144,53 @@ real(dp), intent(in) :: a
 integer, intent(in) :: N
 real(dp) :: Rp(N+1)
 
-integer :: i
-real(dp) :: alpha, beta
-if (a < 0) then
-    error stop "meshexp_der: a > 0 required"
-else if (abs(a - 1) < tiny(1._dp)) then
-    error stop "meshexp_der: a == 1 not implemented"
-else
-    if (N > 1) then
-        beta = log(a)/(N-1)
-        alpha = (rmax - rmin) / (exp(beta*N) - 1)
-        do i = 1, N+1
-            Rp(i) = alpha * beta * exp(beta*(i-1))
-        end do
-    else
-        error stop "meshexp_der: N > 1 required"
+integer :: i, k
+real(dp) :: beta, span, denom, scale
+if (.not. (a > 0.0_dp .and. a <= huge(1.0_dp))) error stop "meshexp_der: finite a > 0 required"
+if (N < 2) error stop "meshexp_der: N > 1 required"
+span = rmax - rmin
+if (.not. (a > 1.0_dp .or. a < 1.0_dp)) then
+    Rp = span / real(N, dp)
+    return
+end if
+beta = log(a) / real(N - 1, dp)
+if (.not. (beta > 0.0_dp .or. beta < 0.0_dp)) then
+    Rp = span / real(N, dp)
+    return
+end if
+if (a > 1.0_dp) then
+    denom = one_m_exp_neg(beta * real(N, dp))
+    if (.not. (denom > 0.0_dp)) then
+        Rp = span / real(N, dp)
+        return
     end if
+    scale = span * (beta / denom)
+    do i = 1, N + 1
+        k = i - 1
+        Rp(i) = scale * exp(beta * real(k - N, dp))
+    end do
+else
+    denom = one_m_exp_neg(-beta * real(N, dp))
+    if (.not. (denom > 0.0_dp)) then
+        Rp = span / real(N, dp)
+        return
+    end if
+    scale = span * ((-beta) / denom)
+    do i = 1, N + 1
+        k = i - 1
+        Rp(i) = scale * exp(beta * real(k, dp))
+    end do
 end if
 end function
 
-!> @brief Generates the second derivative d^R/dt^2 where R(t) is the mesh returned by @ref meshexp()
+!> @brief Generates the second derivative d^2R/dt^2 where R(t) is the mesh returned by @ref meshexp()
 !> @param[in] rmin Inclusive endpoint
 !> @param[in] rmax Inclusive endpoint
 !> @param[in] a Ratio of the rightmost and leftmost elements in the mesh,
 !>  controls the mesh spacing. Must satisfy @f$ a > 0 @f$. For @f$ a == 1 @f$ a uniform mesh is
 !>  returned. For @f$ a > 1 @f$ this is the largest/smallest ratio.
 !> @param[in] N The number of elements in the mesh.
-!> @returns Rpp(N+1) The second derivative w.r.t time for the mesh as an array of N+1 one elements
+!> @returns Rpp(N+1) The second derivative w.r.t time for the mesh as an array of N+1 points
 !>
 !> @details The input parameters are the same as for @ref meshexp().
 !> The variable "t" is defined by:
@@ -128,22 +204,42 @@ real(dp), intent(in) :: a
 integer, intent(in) :: N
 real(dp) :: Rpp(N+1)
 
-integer :: i
-real(dp) :: alpha, beta
-if (a < 0) then
-    error stop "meshexp_der2: a > 0 required"
-else if (abs(a - 1) < tiny(1._dp)) then
-    error stop "meshexp_der2: a == 1 not implemented"
-else
-    if (N > 1) then
-        beta = log(a)/(N-1)
-        alpha = (rmax - rmin) / (exp(beta*N) - 1)
-        do i = 1, N+1
-            Rpp(i) = alpha * beta**2 * exp(beta*(i-1))
-        end do
-    else
-        error stop "meshexp_der2: N > 1 required"
+integer :: i, k
+real(dp) :: beta, span, denom, scale
+if (.not. (a > 0.0_dp .and. a <= huge(1.0_dp))) error stop "meshexp_der2: finite a > 0 required"
+if (N < 2) error stop "meshexp_der2: N > 1 required"
+span = rmax - rmin
+if (.not. (a > 1.0_dp .or. a < 1.0_dp)) then
+    Rpp = 0.0_dp
+    return
+end if
+beta = log(a) / real(N - 1, dp)
+if (.not. (beta > 0.0_dp .or. beta < 0.0_dp)) then
+    Rpp = 0.0_dp
+    return
+end if
+if (a > 1.0_dp) then
+    denom = one_m_exp_neg(beta * real(N, dp))
+    if (.not. (denom > 0.0_dp)) then
+        Rpp = 0.0_dp
+        return
     end if
+    scale = span * (beta / denom) * beta
+    do i = 1, N + 1
+        k = i - 1
+        Rpp(i) = scale * exp(beta * real(k - N, dp))
+    end do
+else
+    denom = one_m_exp_neg(-beta * real(N, dp))
+    if (.not. (denom > 0.0_dp)) then
+        Rpp = 0.0_dp
+        return
+    end if
+    scale = -span * ((-beta) / denom) * (-beta)
+    do i = 1, N + 1
+        k = i - 1
+        Rpp(i) = scale * exp(beta * real(k, dp))
+    end do
 end if
 end function
 
@@ -162,17 +258,20 @@ subroutine get_meshexp_pars(R, rmin, rmax, a, N)
 real(dp), intent(in) :: R(:)
 real(dp), intent(out) :: rmin, rmax, a
 integer, intent(out) :: N
+if (size(R) < 2) error stop "get_meshexp_pars: size(R) >= 2 required"
+if (.not. (R(2) > R(1) .or. R(2) < R(1))) &
+    error stop "get_meshexp_pars: R(2) == R(1)"
 rmin = R(1)
 rmax = R(size(R))
-a = (R(size(R)) - R(size(R)-1)) / (R(2) - R(1))
+a = (R(size(R)) - R(size(R) - 1)) / (R(2) - R(1))
 N = size(R) - 1
 end subroutine
 
 !> @brief A helper function to generate a linearly spaced mesh
 !> @param[in] a Inclusive endpoint
 !> @param[in] b Inclusive endpoint
-!> @param[in] n The number of elements in the mesh.
-!> @returns s(n) The generated mesh as an array of N+1 one elements
+!> @param[in] n The number of points in the mesh.
+!> @returns s(n) The generated mesh as an array of n points
 !> @see meshexp()
 !>
 !> @details This calls @ref meshexp()
@@ -180,7 +279,12 @@ function linspace(a, b, n) result(s)
 real(dp), intent(in) :: a, b
 integer, intent(in) :: n
 real(dp) :: s(n)
-s = meshexp(a, b, 1.0_dp, n-1)
+if (n < 1) error stop "linspace: n >= 1 required"
+if (n == 1) then
+    s(1) = a
+    return
+end if
+s = meshexp(a, b, 1.0_dp, n - 1)
 end function
 
 !> @brief A helper subroutine to generate a two dimensional mesh
