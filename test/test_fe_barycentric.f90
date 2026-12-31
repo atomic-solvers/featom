@@ -79,35 +79,52 @@ if (.not. (maxval(abs(dph_nr - dph_nr_ref)) < 1.0e-10_dp * maxval(abs(dph_nr_ref
 end subroutine check_barycentric_interior_and_nodes
 
 subroutine check_barycentric_log_fallback()
-! High order p = 180 Lobatto nodes (and narrow interval) trigger barycentric_weights
-! log-sum fallback (|prod| < 1e-100 or > 1e100). Verify partition of unity,
-! linear reproduction, and exact derivative of a quadratic polynomial.
+! High order p = 180 Lobatto nodes scaled to narrow (s = 1e-2, prod ~ 1e-360 -> underflow)
+! and wide (s = 1e2, prod ~ 1e360 -> overflow) intervals genuinely trigger the
+! barycentric_weights log-sum fallback (|prod| < 1e-100 or > 1e100 or Inf).
+! Verify scale invariance ph(s*xin, s*xiq) == ph(xin, xiq),
+! dph(s*xin, s*xiq) == dph(xin, xiq)/s, partition of unity, and quadratic reproduction.
 integer, parameter :: p = 180, p1 = p + 1, nq = 24
-real(dp) :: xin(p1), xiq(nq), wtq(nq), ph(nq, p1), dph(nq, p1)
-real(dp) :: f_nod(p1), f_val(nq), df_val(nq), f_ex(nq), df_ex(nq)
-real(dp) :: sum_ph(nq), sum_dph(nq)
+real(dp), parameter :: scales(2) = [1.0e-2_dp, 1.0e2_dp]
+real(dp) :: xin(p1), xiq(nq), wtq(nq)
+real(dp) :: ph_ref(nq, p1), dph_ref(nq, p1), ph(nq, p1), dph(nq, p1)
+real(dp) :: xs(p1), xqs(nq), f_nod(p1), f_val(nq), df_val(nq), f_ex(nq), df_ex(nq)
+real(dp) :: sum_ph(nq), sum_dph(nq), s
+integer :: k
 
 call get_parent_nodes(2, p, xin)
 call get_parent_quad_pts_wts(1, nq, xiq, wtq)
-call tabulate_phih_dphih(xin, xiq, ph, dph)
+call tabulate_phih_dphih(xin, xiq, ph_ref, dph_ref)
 
-sum_ph = sum(ph, dim=2)
-sum_dph = sum(dph, dim=2)
-if (.not. (maxval(abs(sum_ph - 1.0_dp)) < 1.0e-12_dp)) &
-    error stop "barycentric log-fallback partition of unity"
-if (.not. (maxval(abs(sum_dph)) < 1.0e-10_dp)) &
-    error stop "barycentric log-fallback zero derivative sum"
+do k = 1, size(scales)
+    s = scales(k)
+    xs = s * xin
+    xqs = s * xiq
+    call tabulate_phih_dphih(xs, xqs, ph, dph)
 
-! Reproduce f(x) = x^2 - 0.3*x + 0.7 and f'(x) = 2*x - 0.3
-f_nod = xin**2 - 0.3_dp * xin + 0.7_dp
-f_ex = xiq**2 - 0.3_dp * xiq + 0.7_dp
-df_ex = 2.0_dp * xiq - 0.3_dp
-f_val = matmul(ph, f_nod)
-df_val = matmul(dph, f_nod)
-if (.not. (maxval(abs(f_val - f_ex)) < 1.0e-12_dp)) &
-    error stop "barycentric log-fallback quadratic value"
-if (.not. (maxval(abs(df_val - df_ex)) < 1.0e-9_dp)) &
-    error stop "barycentric log-fallback quadratic derivative"
+    if (.not. (maxval(abs(ph - ph_ref)) < 1.0e-12_dp)) &
+        error stop "barycentric log-fallback scale invariance ph"
+    if (.not. (maxval(abs(s * dph - dph_ref)) < 1.0e-10_dp * maxval(abs(dph_ref)))) &
+        error stop "barycentric log-fallback scale invariance dph"
+
+    sum_ph = sum(ph, dim=2)
+    sum_dph = sum(dph, dim=2)
+    if (.not. (maxval(abs(sum_ph - 1.0_dp)) < 1.0e-12_dp)) &
+        error stop "barycentric log-fallback partition of unity"
+    if (.not. (maxval(abs(s * sum_dph)) < 1.0e-10_dp)) &
+        error stop "barycentric log-fallback zero derivative sum"
+
+    ! Reproduce f(t) = (t/s)^2 - 0.3*(t/s) + 0.7 and f'(t) = (2*(t/s) - 0.3)/s
+    f_nod = xin**2 - 0.3_dp * xin + 0.7_dp
+    f_ex = xiq**2 - 0.3_dp * xiq + 0.7_dp
+    df_ex = (2.0_dp * xiq - 0.3_dp) / s
+    f_val = matmul(ph, f_nod)
+    df_val = matmul(dph, f_nod)
+    if (.not. (maxval(abs(f_val - f_ex)) < 1.0e-12_dp)) &
+        error stop "barycentric log-fallback quadratic value"
+    if (.not. (maxval(abs(s * (df_val - df_ex))) < 1.0e-9_dp)) &
+        error stop "barycentric log-fallback quadratic derivative"
+end do
 end subroutine check_barycentric_log_fallback
 
 subroutine check_proj_fn_setup()
