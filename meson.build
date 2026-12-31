@@ -55,6 +55,7 @@ test_array = [#
   ['DftSchroedFast', 'testDftSchroedFast', 'test_dft_schroed_fast.f90'],
   ['DftSchroedCation', 'testDftSchroedCation', 'test_dft_schroed_cation.f90'],
   ['HFSchroedFast', 'testHFSchroedFast', 'test_hf_schroed.f90'],
+  ['XC', 'testXC', 'test_xc.f90'],
              ]
 # meson test runs these concurrently. CI links the pthread OpenBLAS
 # (libopenblas-dev), which starts one thread per core in every process,
