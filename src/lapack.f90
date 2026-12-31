@@ -82,6 +82,29 @@ interface
     import :: dp
     CHARACTER          CMACH
     END FUNCTION
+
+    SUBROUTINE DGEMM( TRANSA, TRANSB, M, N, K, ALPHA, A, LDA, B, LDB, &
+                      BETA, C, LDC )
+    import :: dp
+    CHARACTER          TRANSA, TRANSB
+    INTEGER            K, LDA, LDB, LDC, M, N
+    REAL(dp)           ALPHA, BETA
+    REAL(dp)           A( LDA, * ), B( LDB, * ), C( LDC, * )
+    END SUBROUTINE
+
+    SUBROUTINE DPBTRF( UPLO, N, KD, AB, LDAB, INFO )
+    import :: dp
+    CHARACTER          UPLO
+    INTEGER            INFO, KD, LDAB, N
+    REAL(dp)           AB( LDAB, * )
+    END SUBROUTINE
+
+    SUBROUTINE DPBTRS( UPLO, N, KD, NRHS, AB, LDAB, B, LDB, INFO )
+    import :: dp
+    CHARACTER          UPLO
+    INTEGER            INFO, KD, LDAB, LDB, N, NRHS
+    REAL(dp)           AB( LDAB, * ), B( LDB, * )
+    END SUBROUTINE
 end interface
 
 contains

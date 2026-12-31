@@ -9,7 +9,8 @@ use linalg, only: eigh
 use gjp_gw, only: gauss_jacobi_gw
 use fe, only: assemble_radial_SH, assemble_radial_dirac_SH
 use constants, only: pi, c => c_1986
-use hartree_screening, only: hartree_potential_gj
+use hartree_screening, only: poisson_gj_cache_t, poisson_gj_setup, &
+    hartree_potential_gj_cached
 use xc, only: xc_vwn3
 use mixings, only: mixing_linear, mixing_pulay
 use states, only: get_atomic_states_nonrel_focc, get_atomic_states_rel_focc, &
@@ -127,6 +128,7 @@ real(dp) :: T_s, E_ee, E_en, EE_xc
 
 
 integer :: nband, scf_max_iter, iter
+type(poisson_gj_cache_t) :: pcache
 
 Nq = size(xiq)
 rmin = 0
@@ -180,6 +182,9 @@ if (any(alpha_j > - 1)) then
         if (kappa == 0) cycle
         if (alpha_j(kappa) > -1) then
             call gauss_jacobi_gw(Nq, 0.0_dp, alpha_j(kappa), xiq_gj(:, kappa), wtq_gj(:, kappa))
+        else
+            xiq_gj(:, kappa) = xiq
+            wtq_gj(:, kappa) = wtq
         end if
     end do
 else
@@ -209,6 +214,8 @@ allocate(tmp(Nq*Ne))
 allocate(energies(nband))
 xq2=xq
 call get_quad_pts(xe(:2), xiq_gj(:, -1), xq2)
+call poisson_gj_setup(xe, xiq, wtq, xiq_gj(:, -1), wtq_gj(:, -1), &
+    alpha_j(-1), pcache)
 Vin = reshape(thomas_fermi_potential(reshape(xq2, [Nq*Ne]), Z), [Nq, Ne]) + &
     Z / xq2
 iter = 0
@@ -255,8 +262,7 @@ contains
 
     rho0(:,1) = rho1(:,1)
     rho = rho0  / (4*pi)
-    Vee = Vee + hartree_potential_gj(Nq-1, xe, xiq, wtq, &
-        xiq_gj(:,-1), wtq_gj(:,-1), alpha_j(-1), -rho0)
+    Vee = hartree_potential_gj_cached(pcache, -rho0)
 
     !print *, "Energies:"
     !do i = 1, size(eng)
