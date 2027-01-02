@@ -311,6 +311,9 @@ do e = 1, Ne
     xb = xe(e + 1)
     jac = (xb - xa)/2
     if (e == 1 .and. alpha_j > -1) then
+        ! wtq1 embeds (1+xi)**alpha_j = (x/jac)**alpha_j only when xe(1) == 0.
+        if (abs(xe(1)) > 0.0_dp) &
+            error stop "Dirac Gauss-Jacobi assembly requires xe(1) == 0"
         x = (xiq1 + 1)/2*(xb - xa) + xa
         m = x**(2*alpha - alpha_j)*jac**(alpha_j)*jac*wtq1
         dPhi_jac = dphihq1/jac
@@ -410,6 +413,9 @@ do e = 1, Ne
     xb = xe(e + 1)
     jac = (xb - xa)/2
     if (e == 1 .and. alpha_j > -1) then
+        ! wtq1 embeds (1+xi)**alpha_j = (x/jac)**alpha_j only when xe(1) == 0.
+        if (abs(xe(1)) > 0.0_dp) &
+            error stop "Dirac Gauss-Jacobi assembly requires xe(1) == 0"
         x = (xiq1 + 1)/2*(xb - xa) + xa
         m = x**(2*alpha - alpha_j)*jac**(alpha_j)*jac*wtq1
         dPhi_jac = dphihq1/jac
