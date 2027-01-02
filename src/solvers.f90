@@ -1,9 +1,10 @@
 module solvers
 use types, only: dp
-use lapack, only: dlamch, dsysv, dsyevx, dsytrf, dsytrs
+use lapack, only: dlamch, dsysv, dsyevx, dsytrf, dsytrs, dpbtrf, dpbtrs
 implicit none
 private
-public solve_sym, solve_eig_irange, solve_sym2, solve_sym_setup
+public solve_sym, solve_eig_irange, solve_sym2, solve_sym_setup, &
+    solve_spd_band_setup, solve_spd_band_solve
 
 contains
 
@@ -136,5 +137,34 @@ if (info < 0) then
     error stop 'DSYTRS ERROR.'
 end if
 end function
+
+subroutine solve_spd_band_setup(AB, kd)
+! Factor a symmetric positive-definite band matrix in lower band storage.
+! AB(1+i-j, j) = A(i, j) for j <= i <= min(n, j+kd).
+real(dp), intent(inout) :: AB(:, :)
+integer, intent(in) :: kd
+integer :: n, ldab, info
+n = size(AB, 2)
+ldab = size(AB, 1)
+if (kd < 0 .or. ldab <= kd) error stop 'solve_spd_band_setup: bad shape'
+call dpbtrf('L', n, kd, AB, ldab, info)
+if (info /= 0) error stop 'DPBTRF ERROR'
+end subroutine
+
+subroutine solve_spd_band_solve(AB, kd, b, x)
+! Solve A x = b using the factor from solve_spd_band_setup. AB is not modified.
+real(dp), intent(in) :: AB(:, :), b(:)
+integer, intent(in) :: kd
+real(dp), intent(out) :: x(:)
+integer :: n, ldab, info
+n = size(AB, 2)
+ldab = size(AB, 1)
+if (kd < 0 .or. ldab <= kd .or. size(b) /= n .or. size(x) /= n) &
+    error stop 'solve_spd_band_solve: bad shape'
+x = b
+if (n == 0) return
+call dpbtrs('L', n, kd, 1, AB, ldab, x, n, info)
+if (info /= 0) error stop 'DPBTRS ERROR'
+end subroutine
 
 end module

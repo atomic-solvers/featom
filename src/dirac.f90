@@ -16,6 +16,7 @@ use states, only: get_atomic_states_nonrel_focc, get_atomic_states_rel_focc, &
     nlsf2focc, get_atomic_states_rel, nlf2focc, get_atomic_states_nonrel
 use energies, only: thomas_fermi_potential
 use iso_c_binding, only: c_double, c_int
+use rgsafemath, only: repro_sum
 implicit none
 private
 public solve_dirac, csolve_dirac, solve_dirac_eigenproblem
@@ -179,6 +180,9 @@ if (any(alpha_j > - 1)) then
         if (kappa == 0) cycle
         if (alpha_j(kappa) > -1) then
             call gauss_jacobi_gw(Nq, 0.0_dp, alpha_j(kappa), xiq_gj(:, kappa), wtq_gj(:, kappa))
+        else
+            xiq_gj(:, kappa) = xiq
+            wtq_gj(:, kappa) = wtq
         end if
     end do
 else
@@ -307,7 +311,7 @@ contains
     real(dp) :: E_c, E_band
     rho = -n
 
-    E_band = sum(fo * ks_energies)
+    E_band = repro_sum(fo * ks_energies)
     T_s = E_band + 4*pi * integrate2(xe, xiq, xiq1, wtq, wtq1, alpha, V_in * rho * R**2)
 
     E_ee = -2*pi * integrate2(xe, xiq, xiq1, wtq, wtq1, alpha, V_h * rho * R**2)
