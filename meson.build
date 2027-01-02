@@ -123,7 +123,7 @@ if not _rg_dep.version().version_compare('>=0.28.1')
     error('rgsafemath >= 0.28.1 required, got ' + _rg_dep.version())
 endif
 _gjp_opts = ['fcoarray=single']
-_gjp_dep = dependency('gaussjacobiquad', version: '>=0.5.1',
+_gjp_dep = dependency('gaussjacobiquad', version: '>=0.6.6',
     default_options: _gjp_opts, required: false)
 if not _gjp_dep.found()
     _gjp_sp = subproject('gaussjacobiquad',
@@ -131,14 +131,15 @@ if not _gjp_dep.found()
         required: true)
     _gjp_dep = _gjp_sp.get_variable('gaussjacobiquad_dep')
 endif
-if not _gjp_dep.version().version_compare('>=0.5.1')
-    error('gaussjacobiquad >= 0.5.1 required, got ' + _gjp_dep.version())
+if not _gjp_dep.version().version_compare('>=0.6.6')
+    error('gaussjacobiquad >= 0.6.6 required, got ' + _gjp_dep.version())
 endif
 _deps += [_rg_dep, _rg_f90_dep, _gjp_dep]
 
 summary({
     'BLAS backend': _blas_backend,
     'rgsafemath': _rg_dep.version(),
+    'gaussjacobiquad': _gjp_dep.version(),
 }, section: 'Dependencies')
 
 # --------------------- Library
