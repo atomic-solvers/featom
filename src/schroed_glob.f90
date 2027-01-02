@@ -9,15 +9,17 @@ use linalg, only: eigh
 use fe, only: assemble_radial_H, assemble_radial_S, assemble_radial_H_setup, &
         assemble_radial_H_complete
 use constants, only: pi
-use hartree_screening, only: assemble_poisson_A, hartree_potential3
+use hartree_screening, only: assemble_poisson_A_band, hartree_potential3_band, &
+        poisson_gj_cache_t, poisson_gj_setup, hartree_potential_gj_cached
 use xc, only: xc_vwn3
 use mixings, only: mixing_linear, mixing_pulay
 use states, only: get_atomic_states_nonrel_focc, get_atomic_states_rel_focc, &
         nlsf2focc, get_atomic_states_rel, nlf2focc, get_atomic_states_nonrel
 use energies, only: thomas_fermi_potential
 use iso_c_binding, only: c_double, c_int
-use solvers, only: solve_eig_irange, solve_sym_setup
+use solvers, only: solve_eig_irange, solve_spd_band_setup
 use lapack, only: dsytrf, dsytrs
+use rgsafemath, only: repro_sum
 implicit none
 private
 public solve_schroed!, csolve_schroed, total_energy
@@ -47,9 +49,10 @@ integer, allocatable :: ib(:, :)       ! basis connectivity: ib(i,j) = index of
    ! associated basis fn.
 integer, allocatable :: in(:, :)
 real(dp), allocatable :: xq(:, :), fullc(:), uq(:,:), rho(:,:), Vee(:,:), &
-    Vxc(:,:), exc(:,:), Vin(:,:), Vout(:,:), xn(:), un(:), xq1(:,:), Am_p(:,:), &
-    bv_p(:), Hl(:,:,:)
-integer, allocatable :: ipiv(:)
+    Vxc(:,:), exc(:,:), Vin(:,:), Vout(:,:), xn(:), un(:), xq1(:,:), AB_p(:,:), &
+    Hl(:,:,:)
+type(poisson_gj_cache_t) :: pcache
+logical :: use_green_poisson
 real(dp), allocatable :: phihq(:,:)   ! parent basis at quadrature points
 real(dp), allocatable :: dphihq(:,:)  ! parent basis derivative at quadrature points
 
@@ -127,33 +130,40 @@ allocate(xq(Nq, Ne), xq1(Nq, 1), xn(Nn), un(Nn))
 call get_quad_pts(xe, xiq, xq)
 call get_nodes(xe, xin, xn)
 
-pp = 2*p
-Nn_p = Ne*pp+1
-allocate(xin_p(pp+1))
-call get_parent_nodes(2, pp, xin_p)
-allocate(in_p(pp+1, Ne), ib_p(pp+1, Ne))
-call define_connect(2, 1, Ne, pp, in_p, ib_p)
-Nb_p = maxval(ib_p)
-if ( .not. (Nn_p == maxval(in_p)) ) then
-   error stop 'Wrong size for Nn_p'
-end if
-allocate(xn_p(Nn_p))
-call get_nodes(xe, xin_p, xn_p)
-
-
 allocate(phihq(Nq, p+1))
 allocate(dphihq(Nq, p+1))
-allocate(phihq_p(Nq, pp+1))
-allocate(dphihq_p(Nq, pp+1))
 ! tabulate parent basis at quadrature points
 do al = 1, p+1
     call phih_array(xin, al, xiq, phihq(:, al))
     call dphih_array(xin, al, xiq, dphihq(:, al))
 end do
-do al = 1, pp+1
-    call phih_array(xin_p, al, xiq, phihq_p(:, al))
-    call dphih_array(xin_p, al, xiq, dphihq_p(:, al))
-end do
+
+use_green_poisson = (abs(xe(1)) <= tiny(1.0_dp))
+if (use_green_poisson) then
+    call poisson_gj_setup(xe, xiq, wtq, xiq, wtq, -2.0_dp, pcache)
+else
+    pp = 2*p
+    Nn_p = Ne*pp+1
+    allocate(xin_p(pp+1))
+    call get_parent_nodes(2, pp, xin_p)
+    allocate(in_p(pp+1, Ne), ib_p(pp+1, Ne))
+    call define_connect(2, 1, Ne, pp, in_p, ib_p)
+    Nb_p = maxval(ib_p)
+    if ( .not. (Nn_p == maxval(in_p)) ) then
+       error stop 'Wrong size for Nn_p'
+    end if
+    allocate(xn_p(Nn_p))
+    call get_nodes(xe, xin_p, xn_p)
+    allocate(phihq_p(Nq, pp+1))
+    allocate(dphihq_p(Nq, pp+1))
+    do al = 1, pp+1
+        call phih_array(xin_p, al, xiq, phihq_p(:, al))
+        call dphih_array(xin_p, al, xiq, dphihq_p(:, al))
+    end do
+    allocate(AB_p(pp + 1, Nb_p))
+    call assemble_poisson_A_band(xin_p, xe, ib_p, xiq, wtq, dphihq_p, AB_p)
+    call solve_spd_band_setup(AB_p, pp)
+end if
 
 n = Nb
 allocate(H(n, n), S(n))
@@ -176,11 +186,6 @@ call assemble_radial_S(xin, xe, ib, wtq_lob, S)
 do i = 1, size(S)
     S(i) = 1/sqrt(S(i))
 end do
-
-allocate(Am_p(Nb_p, Nb_p), bv_p(Nb_p), ipiv(Nb_p))
-Am_p = 0
-call assemble_poisson_A(xin_p, xe, ib_p, xiq, wtq, dphihq_p, Am_p)
-call solve_sym_setup(Am_p, ipiv)
 
 allocate(Hl(n,n,0:Lmax))
 call assemble_radial_H_setup(0, Lmax, xin, xe, ib, xiq, wtq, phihq, dphihq, Hl)
@@ -266,7 +271,12 @@ contains
     !    print *, i, no(i), lo(i), energies(i)
     !end do
 
-    Vee = hartree_potential3(Nelec, pp, xe, xin_p, in_p, ib_p, xiq, wtq, phihq_p, Am_p, ipiv, -4*pi*rho)
+    if (use_green_poisson) then
+        Vee = hartree_potential_gj_cached(pcache, -4*pi*rho)
+    else
+        Vee = hartree_potential3_band(Nelec, pp, xe, xin_p, in_p, ib_p, xiq, &
+            wtq, xq, phihq_p, AB_p, -4*pi*rho)
+    end if
     call xc_vwn3(size(rho), -rho, .FALSE., c, exc, Vxc)
     call total_energy(xe, wtq, fo, energies, Vin-Z/xq, Vee, -Z/xq, exc, &
         xq, -rho, T_s, E_ee, E_en, EE_xc, Etot)
@@ -313,7 +323,7 @@ real(dp) :: rho(size(n,1), size(n,2))
 real(dp) :: E_c, E_band
 rho = -n
 
-E_band = sum(fo * ks_energies)
+E_band = repro_sum(fo * ks_energies)
 T_s = E_band + 4*pi * integrate(xe, wtq, V_in * rho * R**2)
 
 E_ee = -2*pi * integrate(xe, wtq, V_h * rho * R**2)
