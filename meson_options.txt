@@ -1,3 +1,7 @@
 # Booleans
 option('with_tests', type : 'boolean', value : false)
 option('with_app', type : 'boolean', value : false)
+option('blas_backend', type : 'combo',
+       choices : ['auto', 'flexiblas', 'openblas', 'netlib', 'mkl'],
+       value : 'auto',
+       description : 'LP64 BLAS/LAPACK backend (auto prefers flexiblas -> openblas -> netlib -> mkl)')
