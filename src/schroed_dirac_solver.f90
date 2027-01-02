@@ -116,8 +116,8 @@ contains
     else
         Lmin2 = -6
         Lmax = 5
-        allocate(xiq_gj(size(xiq1),Lmin:Lmax))
-        allocate(wtq_gj(size(wtq1),Lmin:Lmax))
+        allocate(xiq_gj(size(xiq1), Lmin2:Lmax))
+        allocate(wtq_gj(size(wtq1), Lmin2:Lmax))
         allocate(rho1(Nq,Ne))
 
         ! Initialize focc and focc_idx
@@ -131,6 +131,9 @@ contains
                 call gauss_jacobi_gw(Nq, 0.0_dp, alpha_j(kappa), xiq1, wtq1)
                 xiq_gj(:,kappa) = xiq1
                 wtq_gj(:,kappa) = wtq1
+            else
+                xiq_gj(:,kappa) = xiq
+                wtq_gj(:,kappa) = wtq
             end if
             if (kappa < 0) then
                 l = -kappa-1
@@ -149,7 +152,8 @@ contains
                 focc(k,kappa) = 1
             end do
         end do
-        call solve_dirac_eigenproblem(Nb, Nq, Lmin2, Lmax, alpha, alpha_j, xe, xiq_gj, &
+        call solve_dirac_eigenproblem(Nb, Nq, Lmin2, Lmax, &
+            alpha(Lmin2:Lmax), alpha_j(Lmin2:Lmax), xe, xiq_gj, &
             xq, xq1, wtq_gj, V, Z, Vin, D, H, lam2, rho, rho1, fullc, &
             ib, in, idx, uq, wtq, xin, xiq, focc, focc_idx, lam, xq, &
             E_dirac_shift)
