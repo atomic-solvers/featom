@@ -1,5 +1,6 @@
-"""Add stable URLs and link previews to the rendered Doxygen reference."""
+"""Add stable URLs, link previews, and discovery endpoints to rendered Doxygen docs."""
 
+import hashlib
 import json
 import re
 from html import escape, unescape
@@ -12,6 +13,10 @@ SOURCE = "https://github.com/atomic-solvers/featom"
 DESCRIPTION = (
     "Solve the radial Schrodinger and Dirac equations with finite elements. "
     "Compare meshes, build the Fortran library and run the atomic structure tests."
+)
+SKILL_DESC = (
+    "Navigate and use the featom Fortran finite-element radial Schrodinger "
+    "and Dirac atomic solver API documentation."
 )
 
 
@@ -73,6 +78,69 @@ def metadata(title, url):
     return "\n".join(tags)
 
 
+def write_discovery():
+    """Emit static discovery endpoints (.nojekyll, robots.txt, llms.txt, agent-skills)."""
+    (ROOT / ".nojekyll").touch()
+    (ROOT / "robots.txt").write_text(
+        "User-agent: *\n"
+        "Content-Signal: ai-train=yes, search=yes, ai-input=yes\n"
+        "Allow: /\n\n"
+        f"Sitemap: {BASE}sitemap.xml\n",
+        encoding="utf-8",
+    )
+    (ROOT / "llms.txt").write_text(
+        "# featom\n\n"
+        "> Finite Element Solvers for Atomic Structure Calculations in Fortran.\n\n"
+        "Implements high-order radial Schrodinger and Dirac finite element solvers\n"
+        "for general potentials and meshes (uniform, exponential, or custom),\n"
+        "including a squared-Hamiltonian Dirac formulation free of spurious states.\n\n"
+        "## Documentation\n\n"
+        f"- [API Reference]({BASE}index.html)\n"
+        f"- [Modules]({BASE}namespaces.html)\n"
+        f"- [Files]({BASE}files.html)\n"
+        f"- [Sitemap]({BASE}sitemap.xml)\n\n"
+        "## References\n\n"
+        f"- [Source Repository]({SOURCE})\n"
+        "- [CPC 2024 Article (DOI 10.1016/j.cpc.2023.109051)](https://doi.org/10.1016/j.cpc.2023.109051)\n"
+        "- [Open Preprint](https://arxiv.org/abs/2307.05856)\n",
+        encoding="utf-8",
+    )
+    skill_dir = ROOT / ".well-known" / "agent-skills" / "featom"
+    skill_dir.mkdir(parents=True, exist_ok=True)
+    skill_path = skill_dir / "SKILL.md"
+    skill_path.write_text(
+        "---\n"
+        "name: featom\n"
+        f"description: {SKILL_DESC}\n"
+        "---\n\n"
+        "# featom Documentation Skill\n\n"
+        "Use this skill when inspecting Fortran modules, mesh routines, quadrature,\n"
+        "or radial Schrodinger/Dirac solver APIs for `featom`.\n\n"
+        "## Entry Points\n\n"
+        f"- Site index: `{BASE}llms.txt`\n"
+        f"- HTML API home: `{BASE}index.html`\n"
+        f"- Modules list: `{BASE}namespaces.html`\n"
+        f"- Source repository: `{SOURCE}`\n",
+        encoding="utf-8",
+    )
+    digest = "sha256:" + hashlib.sha256(skill_path.read_bytes()).hexdigest()
+    index = {
+        "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+        "skills": [
+            {
+                "name": "featom",
+                "type": "skill-md",
+                "description": SKILL_DESC,
+                "url": "/featom/.well-known/agent-skills/featom/SKILL.md",
+                "digest": digest,
+            }
+        ],
+    }
+    (ROOT / ".well-known" / "agent-skills" / "index.json").write_text(
+        json.dumps(index, indent=2) + "\n", encoding="utf-8"
+    )
+
+
 def publish():
     locations = []
     for path in sorted(ROOT.rglob("*.html")):
@@ -105,15 +173,7 @@ def publish():
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "\n".join(locations) + "\n</urlset>\n", encoding="utf-8",
     )
-    (ROOT / "robots.txt").write_text(
-        f"User-agent: *\nAllow: /\n\nSitemap: {BASE}sitemap.xml\n", encoding="utf-8",
-    )
-    (ROOT / "llms.txt").write_text(
-        f"# featom\n\n> {DESCRIPTION}\n\n"
-        f"- [Installation, accuracy and convergence examples]({BASE})\n"
-        f"- [Fortran source and tests]({SOURCE})\n"
-        f"- [Reference pages]({BASE}sitemap.xml)\n", encoding="utf-8",
-    )
+    write_discovery()
 
 
 if __name__ == "__main__":
