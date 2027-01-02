@@ -3,7 +3,7 @@ use types, only: dp
 use lapack, only: dlamch, dsysv, dsyevx, dsytrf, dsytrs, dsyevr, dpotrf, &
     dtrsm, dsygst, dsymm, dsbmv, dpbtrf, dpbtrs, dgbtrf, dgbtrs, &
     dsygv
-use rgsafemath, only: sym_gev_subset_refine_block2
+use rgsafemath, only: dot2, sym_gev_subset_refine_block2
 implicit none
 private
 public solve_sym, solve_eig_irange, solve_sym2, solve_sym_setup, &
@@ -346,7 +346,7 @@ if (use_band) then
     do k = 1, m
         call dirac_band_hx(H, D(:, k), kd_band, HX(:, k), lam_try)
         call dirac_apply_b_band(S11_b, kd_band, D(:, k), BX(:, k))
-        bnorm_k = dd_dot(D(:, k), BX(:, k))
+        bnorm_k = dot2(D(:, k), BX(:, k))
         if (bnorm_k > 0.0_dp .and. bnorm_k < huge(1.0_dp)) lam(k) = lam_try / bnorm_k
         rel_res(k) = equil_rel_res(HX(:, k), BX(:, k), lam(k), d_scale)
     end do
@@ -354,9 +354,9 @@ else
     call dsymm('L', 'L', n, m, 1.0_dp, H, n, D, n, 0.0_dp, HX, n)
     call apply_block_s(S11, D(:, 1:m), BX)
     do k = 1, m
-        bnorm_k = dd_dot(D(:, k), BX(:, k))
+        bnorm_k = dot2(D(:, k), BX(:, k))
         if (bnorm_k > 0.0_dp .and. bnorm_k < huge(1.0_dp)) then
-            lam(k) = dd_dot(D(:, k), HX(:, k)) / bnorm_k
+            lam(k) = dot2(D(:, k), HX(:, k)) / bnorm_k
         end if
         rel_res(k) = equil_rel_res(HX(:, k), BX(:, k), lam(k), d_scale)
     end do
@@ -579,7 +579,10 @@ if (all(rel_res < tol_use)) then
         if (.not. (ortho_err < 1.0e-6_dp)) early_ok = .false.
     end if
     if (early_ok) then
-        res_m = norm2(HX(:, m_req) - mu(m_req)*X_old(:, m_req))
+        res_m = 0.0_dp
+        do k = 1, m_req
+            res_m = max(res_m, norm2(HX(:, k) - mu(k)*X_old(:, k)))
+        end do
         call check_lowest_inertia(mu, res_m, inertia_ok)
         if (inertia_ok) then
             lam(1:m_req) = mu
@@ -778,6 +781,12 @@ if (info_rr /= 0) then
     call solve_band_dense_fallback(AB, kd, n, m_req, lam, X)
     return
 end if
+! DSYGV leaves the Cholesky factor of Y^T*Y in the lower triangle of S_sub.
+if (.not. all([(S_sub(k, k), k = 1, m_req)] > 1.0e-3_dp)) then
+    if (use_cache) cache%has_fac = .false.
+    call solve_band_dense_fallback(AB, kd, n, m_req, lam, X)
+    return
+end if
 X_new = matmul(Y, H_sub)
 HX = matmul(HY, H_sub)
 accept = .true.
@@ -786,7 +795,7 @@ do k = 1, m_req
     denom = max(norm2(HX(:, k)), abs(lam_new(k)), 1.0e-12_dp*norm_ab, 1.0_dp)
     res_now = norm2(HX(:, k) - lam_new(k)*X_new(:, k))
     rel = res_now / denom
-    if (k == m_req) res_m = res_now
+    res_m = max(res_m, res_now)
     if (.not. (rel < tol_accept)) accept = .false.
     if (.not. (abs(dot_product(X_new(:, k), X_old(:, k))) > 0.5_dp)) &
         accept = .false.
@@ -808,24 +817,23 @@ end if
 
 contains
 
-subroutine check_lowest_inertia(eigs, res_top, ok_out)
-! Certify via Sylvester band LDL^T inertia that exactly m_req - 1 eigenvalues
-! of AB lie strictly below eigs(m_req) - delta, proving no lower root was skipped.
-real(dp), intent(in) :: eigs(:), res_top
+subroutine check_lowest_inertia(eigs, res_max, ok_out)
+! Certify via Sylvester band LDL^T inertia that exactly m_req eigenvalues of AB
+! lie strictly below eigs(m_req) + delta. Because the m_req orthonormal Ritz
+! pairs already place at least m_req eigenvalues within sqrt(m_req)*res_max
+! of eigs(1:m_req) < sigma_chk, finding neg_count == m_req proves no lower
+! state was skipped, even arbitrarily close below eigs(m_req).
+real(dp), intent(in) :: eigs(:), res_max
 logical, intent(out) :: ok_out
-real(dp) :: delta_in, gap_m, sigma_chk, piv_tol, d_piv, inv_d, v_col, f_mul
+real(dp) :: delta_in, sigma_chk, piv_tol, d_piv, inv_d, v_col, f_mul
 real(dp) :: upd_term, upd_val
 real(dp), allocatable :: Lmat(:, :), scale_row(:)
 integer :: j, c, r, m_bw, neg_count
 ok_out = .false.
-delta_in = max(1.0e-5_dp*max(abs(eigs(m_req)), 1.0e-3_dp), 100.0_dp*res_top)
-if (m_req > 1) then
-    gap_m = eigs(m_req) - eigs(m_req - 1)
-    if (.not. (gap_m > 1.0e-7_dp)) return
-    delta_in = min(0.25_dp*gap_m, delta_in)
-end if
-if (.not. (delta_in > 10.0_dp*res_top)) return
-sigma_chk = eigs(m_req) - delta_in
+delta_in = max(1.0e-5_dp*max(abs(eigs(m_req)), 1.0e-3_dp), &
+    100.0_dp*sqrt(real(m_req, dp))*res_max)
+if (.not. (delta_in > 10.0_dp*sqrt(real(m_req, dp))*res_max)) return
+sigma_chk = eigs(m_req) + delta_in
 allocate(Lmat(kd + 1, n), scale_row(n))
 Lmat = AB(1:kd + 1, 1:n)
 do j = 1, n
@@ -839,7 +847,7 @@ do j = 1, n
     if (.not. (abs(d_piv) > piv_tol) .or. .not. (abs(d_piv) < huge(1.0_dp))) return
     if (d_piv < 0.0_dp) then
         neg_count = neg_count + 1
-        if (neg_count >= m_req) return
+        if (neg_count > m_req) return
     end if
     m_bw = min(kd, n - j)
     if (m_bw == 0) cycle
@@ -859,7 +867,7 @@ do j = 1, n
         end do
     end do
 end do
-ok_out = (neg_count == m_req - 1)
+ok_out = (neg_count == m_req)
 end subroutine
 
 subroutine pack_and_factor_into(sigma_in, GB_out, ipiv_out, info_out)
@@ -1000,7 +1008,7 @@ do k = 1, m_req
     else
         call dirac_apply_b_band(S11_b_loc, p_band, D_old(:, k), BX_old(:, k))
     end if
-    bnorm = dd_dot(D_old(:, k), BX_old(:, k))
+    bnorm = dot2(D_old(:, k), BX_old(:, k))
     if (.not. (bnorm > 0.0_dp .and. bnorm < huge(1.0_dp))) then
         if (use_cache) cache%has_fac = .false.
         return
@@ -1013,7 +1021,7 @@ do k = 1, m_req
     rel_res(k) = equil_rel_res(HX(:, k), BX_old(:, k), mu(k), d_scale)
     if (refine_flag .and. rel_res(k) < 1.0e-6_dp) then
         call dirac_band_hx(H, D_old(:, k), p_band, HX(:, k), mu(k))
-        bnorm = dd_dot(D_old(:, k), BX_old(:, k))
+        bnorm = dot2(D_old(:, k), BX_old(:, k))
         if (bnorm > 0.0_dp .and. bnorm < huge(1.0_dp)) mu(k) = mu(k) / bnorm
         rel_res(k) = equil_rel_res(HX(:, k), BX_old(:, k), mu(k), d_scale)
     end if
@@ -1035,7 +1043,7 @@ if (all(rel_res < tol_col)) then
         if (.not. (ortho_err < 1.0e-6_dp)) early_ok = .false.
     end if
     if (early_ok) then
-        call check_dirac_lowest_inertia(mu, rel_res(m_req), inertia_ok)
+        call check_dirac_lowest_inertia(mu, maxval(rel_res), inertia_ok)
         if (inertia_ok) then
             lam(1:m_req) = mu
             D(:, 1:m_req) = D_old
@@ -1100,7 +1108,7 @@ do k = 1, m_req
                 yv = yv - delta
                 call dirac_apply_b_band(cache%S11_b, p_band, yv, byv)
                 if (refine_flag) then
-                    bnorm = dd_dot(yv, byv)
+                    bnorm = dot2(yv, byv)
                 else
                     bnorm = dot_product(yv, byv)
                 end if
@@ -1201,6 +1209,11 @@ if (info /= 0) then
     if (use_cache) cache%has_fac = .false.
     return
 end if
+! DSYGV leaves the Cholesky factor of Y^T*B*Y in the lower triangle of B_sub.
+if (.not. all([(B_sub(k, k), k = 1, m_req)] > 1.0e-3_dp)) then
+    if (use_cache) cache%has_fac = .false.
+    return
+end if
 
 allocate(D_new(n, m_req), BX_new(n, m_req))
 D_new = matmul(Y, H_sub)
@@ -1211,7 +1224,7 @@ if (refine_flag) then
         else
             call dirac_apply_b_band(S11_b_loc, p_band, D_new(:, k), BX_new(:, k))
         end if
-        bnorm = dd_dot(D_new(:, k), BX_new(:, k))
+        bnorm = dot2(D_new(:, k), BX_new(:, k))
         if (.not. (bnorm > 0.0_dp .and. bnorm < huge(1.0_dp))) then
             if (use_cache) cache%has_fac = .false.
             return
@@ -1220,7 +1233,7 @@ if (refine_flag) then
         D_new(:, k) = inv * D_new(:, k)
         BX_new(:, k) = inv * BX_new(:, k)
         call dirac_band_hx(H, D_new(:, k), p_band, HX(:, k), lam_new(k))
-        bnorm = dd_dot(D_new(:, k), BX_new(:, k))
+        bnorm = dot2(D_new(:, k), BX_new(:, k))
         if (bnorm > 0.0_dp .and. bnorm < huge(1.0_dp)) lam_new(k) = lam_new(k) / bnorm
     end do
 else
@@ -1243,7 +1256,7 @@ tol_res = merge(1.0e-9_dp, 1.0e-8_dp, refine_flag)
 rel_m = 0.0_dp
 do k = 1, m_req
     rel = equil_rel_res(HX(:, k), BX_new(:, k), lam_new(k), d_scale)
-    if (k == m_req) rel_m = rel
+    rel_m = max(rel_m, rel)
     if (.not. (rel < tol_res)) then
         if (use_cache) cache%has_fac = .false.
         return
@@ -1269,26 +1282,21 @@ converged = .true.
 
 contains
 
-subroutine check_dirac_lowest_inertia(eigs, rel_top, ok_out)
+subroutine check_dirac_lowest_inertia(eigs, rel_max, ok_out)
 ! Certify via Sylvester band LDL^T inertia of D*(H - sigma_chk*B)*D that
-! exactly m_req - 1 eigenvalues of (H, B) lie strictly below eigs(m_req) - delta,
-! proving no lower bound state was skipped.
-real(dp), intent(in) :: eigs(:), rel_top
+! exactly m_req eigenvalues of (H, B) lie strictly below eigs(m_req) + delta,
+! proving no lower bound state was skipped (even near eigs(m_req)).
+real(dp), intent(in) :: eigs(:), rel_max
 logical, intent(out) :: ok_out
 integer :: kd_in, j, ii, di, col_l, col_s, c_idx, r_idx, m_bw, neg_count
-real(dp) :: delta_in, gap_m, sigma_chk, ds, d_piv, inv_d, v_col, f_mul, piv_tol
+real(dp) :: delta_in, sigma_chk, ds, d_piv, inv_d, v_col, f_mul, piv_tol
 real(dp) :: upd_term, upd_val
 real(dp), allocatable :: Lmat(:, :), scale_row(:)
 ok_out = .false.
 delta_in = max(1.0e-5_dp*max(abs(eigs(m_req)), 1.0_dp), &
-    1.0e4_dp*rel_top*max(abs(eigs(m_req)), 1.0_dp))
-if (m_req > 1) then
-    gap_m = eigs(m_req) - eigs(m_req - 1)
-    if (.not. (gap_m > 1.0e-5_dp)) return
-    delta_in = min(0.25_dp*gap_m, delta_in)
-end if
+    1.0e4_dp*rel_max*max(abs(eigs(m_req)), 1.0_dp))
 if (.not. (delta_in > 1.0e-8_dp*max(abs(eigs(m_req)), 1.0_dp))) return
-sigma_chk = eigs(m_req) - delta_in
+sigma_chk = eigs(m_req) + delta_in
 kd_in = 2*p_band + 1
 allocate(Lmat(kd_in + 1, n), scale_row(n))
 Lmat = 0.0_dp
@@ -1316,7 +1324,7 @@ do j = 1, n
     if (.not. (abs(d_piv) > piv_tol) .or. .not. (abs(d_piv) < huge(1.0_dp))) return
     if (d_piv < 0.0_dp) then
         neg_count = neg_count + 1
-        if (neg_count >= m_req) return
+        if (neg_count > m_req) return
     end if
     m_bw = min(kd_in, n - j)
     if (m_bw == 0) cycle
@@ -1336,7 +1344,7 @@ do j = 1, n
         end do
     end do
 end do
-ok_out = (neg_count == m_req - 1)
+ok_out = (neg_count == m_req)
 end subroutine
 end subroutine
 
@@ -1464,33 +1472,6 @@ do j = 1, nb
         + H(nb + i0:nb + i1, nb + j)*xj2
 end do
 end subroutine
-
-real(dp) pure function dd_dot(u, v) result(res)
-! Dekker-Veltkamp product and Knuth two-sum dot product.
-real(dp), intent(in) :: u(:), v(:)
-real(dp), parameter :: split = 134217729.0_dp
-integer :: i
-real(dp) :: a, b, ca, ah, al, cb, bh, bl, p, e, s, ve, shi, slo
-shi = 0.0_dp
-slo = 0.0_dp
-do i = 1, size(u)
-    a = u(i)
-    b = v(i)
-    p = a*b
-    ca = split*a
-    ah = ca - (ca - a)
-    al = a - ah
-    cb = split*b
-    bh = cb - (cb - b)
-    bl = b - bh
-    e = ((ah*bh - p) + ah*bl + al*bh) + al*bl
-    s = shi + p
-    ve = s - shi
-    slo = slo + ((shi - (s - ve)) + (p - ve)) + e
-    shi = s
-end do
-res = shi + slo
-end function
 
 subroutine dirac_band_hx(H, x, p_band, hx, rq_opt)
 ! Column-wise double-double banded block matvec. Optional rq_opt = x^T hx.
@@ -1675,7 +1656,7 @@ do reshift = 1, 2
         end do
         call dirac_apply_b_band(S11_b, p_band, y, by)
         if (use_repro) then
-            bnorm = dd_dot(y, by)
+            bnorm = dot2(y, by)
         else
             bnorm = dot_product(y, by)
         end if

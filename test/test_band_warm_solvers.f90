@@ -19,6 +19,7 @@ implicit none
 
 call check_schroed_band_assembly_and_warm()
 call check_dirac_band_warm()
+call check_near_degenerate_skipped_state()
 
 contains
 
@@ -324,5 +325,46 @@ if (ok) error stop "solve_dirac_band_warm accepted zero guess"
 if (.not. (lam_bad(1) == 0.0_dp .and. all(D_bad(:, 1) == 0.0_dp))) &
     error stop "solve_dirac_band_warm mutated lam/D on zero-guess rejection"
 end subroutine check_dirac_band_warm
+
+subroutine check_near_degenerate_skipped_state()
+! A skipped eigenvalue 5e-6 below eigs(m_req) lies above eigs(m_req) - delta
+! and would fool an inertia count below eigs(m_req), but is caught by counting
+! strictly above eigs(m_req) + delta and requiring neg_count == m_req.
+real(dp) :: AB(2, 4), lam_w(2), X_w(4, 2)
+real(dp) :: H(4, 4), S11(2, 2), d_scale(2), lam_d(2), D_d(4, 2)
+real(dp) :: lam_save(2), D_save(4, 2)
+logical :: ok
+
+AB = 0.0_dp
+AB(1, :) = [1.0_dp, 2.0_dp - 5.0e-6_dp, 2.0_dp, 3.0_dp]
+lam_w = [1.0_dp, 2.0_dp]
+X_w = 0.0_dp
+X_w(1, 1) = 1.0_dp
+X_w(3, 2) = 1.0_dp
+call solve_eig_band_warm(AB, 1, 2, lam_w, X_w, .true.)
+if (.not. (abs(lam_w(1) - 1.0_dp) < 1.0e-12_dp .and. &
+        abs(lam_w(2) - (2.0_dp - 5.0e-6_dp)) < 1.0e-12_dp)) &
+    error stop "solve_eig_band_warm missed skipped state 5e-6 below eigs(m_req)"
+
+H = 0.0_dp
+H(1, 1) = 1.0_dp
+H(2, 2) = 2.0_dp - 5.0e-6_dp
+H(3, 3) = 2.0_dp
+H(4, 4) = 3.0_dp
+S11 = 0.0_dp
+S11(1, 1) = 1.0_dp
+S11(2, 2) = 1.0_dp
+d_scale = 1.0_dp
+lam_d = [1.0_dp, 2.0_dp]
+D_d = 0.0_dp
+D_d(1, 1) = 1.0_dp
+D_d(3, 2) = 1.0_dp
+lam_save = lam_d
+D_save = D_d
+call solve_dirac_band_warm(H, S11, d_scale, 1, 2, lam_d, D_d, .true., ok)
+if (ok) error stop "solve_dirac_band_warm missed skipped state 5e-6 below eigs(m_req)"
+if (.not. (all(lam_d == lam_save) .and. all(D_d == D_save))) &
+    error stop "solve_dirac_band_warm mutated lam/D on near-degenerate rejection"
+end subroutine check_near_degenerate_skipped_state
 
 end program test_band_warm_solvers
