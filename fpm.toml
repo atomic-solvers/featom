@@ -8,6 +8,7 @@ copyright = "Copyright 2023, featom developers"
 auto-executables = true
 auto-tests = true
 auto-examples = true
-link = ["blas", "lapack"]
+link = ["rgsafemath_f90", "rgsafemath", "lapack", "blas", "pthread", "dl", "m"]
+external-modules = ["rgsafemath", "rgsafemath_ffi"]
 [install]
 library = false
