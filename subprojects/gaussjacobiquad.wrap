@@ -1,7 +1,7 @@
 [wrap-git]
 url = https://github.com/HaoZeke/GaussJacobiQuad.git
-revision = v0.5.1
+revision = v0.6.6
 depth = 1
 
 [provide]
-dependency_names = gaussjacobiquad
+gaussjacobiquad = gaussjacobiquad_dep

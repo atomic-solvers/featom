@@ -53,12 +53,12 @@ jobs:
         with:
           fpm-version: 'v0.9.0'
 
-      - name: Build rgsafemath v0.8.0 for fpm
+      - name: Build rgsafemath v0.28.1 for fpm
         if: matrix.build_system == 'fpm'
         run: |
           set -euo pipefail
           RG_SRC="${RUNNER_TEMP}/rgsafemath"
-          git clone --depth 1 --branch v0.8.0 \
+          git clone --depth 1 --branch v0.28.1 \
             https://github.com/OmniPotentRPC/rgsafemath.git "${RG_SRC}"
           meson setup "${RG_SRC}/builddir" "${RG_SRC}" \
             --buildtype=release \
@@ -87,9 +87,9 @@ jobs:
           OPENBLAS_NUM_THREADS: "1"
         run: |
           set -euo pipefail
-          fpm build --flag "-I${RG_MOD_DIR} -fcoarray=single" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}"
-          fpm test --flag "-I${RG_MOD_DIR} -fcoarray=single" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}"
-          fpm run --flag "-I${RG_MOD_DIR} -fcoarray=single" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}" gpd_coulomb_schroed_nelements
+          fpm build --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}"
+          fpm test --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}"
+          fpm run --flag "-I${RG_MOD_DIR} -fcoarray=single -ffp-contract=off" --link-flag "-L${RG_F90_DIR} -L${RG_LIB_DIR} -Wl,-rpath,${RG_LIB_DIR}" gpd_coulomb_schroed_nelements
 
       - name: Build and Test (Release) with fpm
         if: matrix.build_system == 'fpm'

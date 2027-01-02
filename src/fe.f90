@@ -2,6 +2,7 @@ module fe
 use types, only: dp
 use feutils, only: phih_array, dphih_array
 use lapack, only: dgemm
+use rgsafemath, only: dot2
 implicit none
 private
 public assemble_radial_SH, &
@@ -312,6 +313,9 @@ do e = 1, Ne
     xb = xe(e + 1)
     jac = (xb - xa)/2
     if (e == 1 .and. alpha_j > -1) then
+        ! wtq1 embeds (1+xi)**alpha_j = (x/jac)**alpha_j only when xe(1) == 0.
+        if (abs(xe(1)) > 0.0_dp) &
+            error stop "Dirac Gauss-Jacobi assembly requires xe(1) == 0"
         x = (xiq1 + 1)/2*(xb - xa) + xa
         m = x**(2*alpha - alpha_j)*jac**(alpha_j)*jac*wtq1
         dPhi_jac = dphihq1/jac
@@ -348,8 +352,14 @@ contains
         do al = 1, p1
             Bscal(:, al) = (m*c2)*dPhi_jac(:, al)
         end do
-        call dgemm('T', 'N', p1, p1, Nq, 1.0_dp, dPhi_jac, Nq, Bscal, Nq, &
-            0.0_dp, Ke_kin, p1)
+        ! Compensated product: rounding in the kinetic block shifts the Dirac
+        ! 1s level by ~1e-9 Ha across BLAS kernels if computed with plain dgemm.
+        do be = 1, p1
+            do al = be, p1
+                Ke_kin(al, be) = dot2(dPhi_jac(:, al), Bscal(:, be))
+                Ke_kin(be, al) = Ke_kin(al, be)
+            end do
+        end do
         do al = 1, p1
             Bscal(:, al) = (m/(x*x))*Phi(:, al)
         end do
@@ -411,6 +421,9 @@ do e = 1, Ne
     xb = xe(e + 1)
     jac = (xb - xa)/2
     if (e == 1 .and. alpha_j > -1) then
+        ! wtq1 embeds (1+xi)**alpha_j = (x/jac)**alpha_j only when xe(1) == 0.
+        if (abs(xe(1)) > 0.0_dp) &
+            error stop "Dirac Gauss-Jacobi assembly requires xe(1) == 0"
         x = (xiq1 + 1)/2*(xb - xa) + xa
         m = x**(2*alpha - alpha_j)*jac**(alpha_j)*jac*wtq1
         dPhi_jac = dphihq1/jac
@@ -582,6 +595,9 @@ do e = 1, geom%Ne
     xa = xe(e)
     jac = (xe(e + 1) - xa)/2.0_dp
     if (e == 1 .and. geom%use_gj1) then
+        ! wtq1 embeds (1+xi)**alpha_j = (x/jac)**alpha_j only when xe(1) == 0.
+        if (abs(xe(1)) > 0.0_dp) &
+            error stop "dirac_geom_setup: xe(1) == 0 required for Gauss-Jacobi weight"
         geom%x(:, 1) = (xiq1 + 1.0_dp)*jac + xa
         geom%m(:, 1) = geom%x(:, 1)**(2.0_dp*alpha - alpha_j) &
             *jac**(alpha_j)*jac*wtq1
@@ -662,8 +678,14 @@ contains
         do al = 1, p1
             Bscal(:, al) = (geom%m(:, e)*c2)*dPhi(:, al)
         end do
-        call dgemm('T', 'N', p1, p1, Nq, 1.0_dp, dPhi, Nq, Bscal, Nq, &
-            0.0_dp, Ke_kin, p1)
+        ! Compensated product: rounding in the kinetic block shifts the Dirac
+        ! 1s level by ~1e-9 Ha across BLAS kernels if computed with plain dgemm.
+        do be = 1, p1
+            do al = be, p1
+                Ke_kin(al, be) = dot2(dPhi(:, al), Bscal(:, be))
+                Ke_kin(be, al) = Ke_kin(al, be)
+            end do
+        end do
         do al = 1, p1
             Bscal(:, al) = (geom%m(:, e)*geom%inv_x(:, e)*geom%inv_x(:, e)) &
                 *Phi(:, al)

@@ -5,7 +5,7 @@ author = "Ondrej Certik, John E. Pask, Isuru Fernando, Rohit Goswami, N. Sukumar
 maintainer = "ondrej@certik.us"
 copyright = "Copyright 2023, featom developers"
 [dependencies]
-GaussJacobiQuad = { git = "https://github.com/HaoZeke/GaussJacobiQuad.git", tag = "v0.5.1" }
+GaussJacobiQuad = { git = "https://github.com/HaoZeke/GaussJacobiQuad.git", tag = "v0.6.6" }
 [build]
 auto-executables = true
 auto-tests = true
