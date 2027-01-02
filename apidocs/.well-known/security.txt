@@ -1,0 +1,16 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Contact: mailto:security@rgoswami.me
+Expires: 2027-12-31T23:59:59Z
+Encryption: openpgp4fpr:74b1f67d8e43a94a755407689ccce36402cb49a6
+Preferred-Languages: en
+Canonical: https://atomic-solvers.github.io/featom/.well-known/security.txt
+
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQTLWnIjE7Jxfx+YNxaG0nKo6W94UwUCazc+9QAKCRCG0nKo6W94
+UxciAP9ntHreqxZvzDJbFfWGgFPBBmoj+7ZreAtGXHpuYXSrCQD/a4Y1KIz53PIn
+ronUy3zoOCIuzCJVidUrf3Ptl5YWvQo=
+=AxZ3
+-----END PGP SIGNATURE-----
