@@ -1,13 +1,6 @@
 module graphs_potential
 
 use types, only: dp
-use mesh, only: meshexp
-use schroed_glob, only: solve_schroed
-use dirac, only: solve_dirac
-use feutils, only: define_connect, get_quad_pts, get_parent_quad_pts_wts, &
-        get_parent_nodes, phih, dphih, phih_array, dphih_array
-use fe, only: assemble_radial_S, assemble_radial_H, assemble_radial_dirac_SH
-use linalg, only: eigh
 use string_utils, only: str
 use schroed_dirac_solver, only: total_energy
 implicit none
