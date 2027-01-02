@@ -3,8 +3,8 @@ module hartree_screening
 use types, only: dp
 use rgsafemath, only: repro_sum
 use lapack, only: dgemm
-use feutils, only: define_connect, c2fullc2, get_parent_nodes, &
-        phih_array, dphih_array, get_quad_pts, &
+use feutils, only: define_connect, c2fullc2, fe2quad, get_parent_nodes, &
+        phih, dphih, phih_array, dphih_array, get_quad_pts, &
         fe2quad_core, fe2quad_gj
 use solvers, only: solve_sym, solve_sym2, solve_spd_band_solve
 implicit none
@@ -228,6 +228,7 @@ integer :: p                     ! order of FE/SE basis
 integer :: e                     ! element index
 integer :: i,j                   ! basis fn indices
 integer :: al,be                 ! "alpha", "beta": local basis fn indices
+integer :: iq                    ! quadrature point index
 real(dp) :: xa,xb                ! element boundary node coordinates
 real(dp) :: jac                  ! Jacobian of transformation from parent
     ! coords xi in [-1,1] to coords x in [xa,xb]: x = (xb-xa)/2 xi + (xb+xa)/2
@@ -246,9 +247,11 @@ if (size(Am,1) /= Nb .or. size(bv,1) /= Nb) &
     error stop "Error: size of Am and/or bv inconsistent with Nb."
 ! tabulate parent basis and derivatives at quadrature points
 do al = 1, p+1
-    call phih_array(xin, al, xiq, phihq(:, al))
-    call phih_array(xin, al, xiq1, phihq1(:, al))
-    call dphih_array(xin, al, xiq, dphihq(:, al))
+    do iq = 1, size(xiq)
+        phihq(iq, al) = phih(xin, al, xiq(iq))
+        phihq1(iq, al) = phih(xin, al, xiq1(iq))
+        dphihq(iq, al) = dphih(xin, al, xiq(iq))
+    end do
 end do
 ! accumulate Am matrix and bv vector
 ! compute lower triangle
@@ -259,7 +262,7 @@ do e = 1, Ne
     jac = (xb - xa)/2  ! affine mapping
     if (e == 1 .and. zeta > -1) then
         xq = (xiq1+1)/2*(xb-xa)+xa
-        bq = xq * jac * wtq1 / (xiq1 + 1)**zeta
+        bq = xq * jac**(zeta) * jac*wtq1 / xq**(zeta)
     else
         xq = (xiq+1)/2*(xb-xa)+xa
         bq = xq * jac*wtq
@@ -344,6 +347,8 @@ u = solve_sym(Am, bv)
 ! Transform solution from FE coefficient vector to full coefficient vector
 call c2fullc2(in, ib, u, fullc)
 ! transform solution to quadrature grid
+call fe2quad(xe, xin, xiq, in, fullc, Yq)
+
 call get_quad_pts(xe(:2), xiq1, xq(:,:1))
 call fe2quad_gj(xe, xin, xiq, xiq1, in, fullc, Yq)
 uq = Yq/xq
