@@ -14,23 +14,17 @@ fi
 tar -xf doxyYoda_0.4.0.tar.gz
 rm -f doxyYoda_0.4.0.tar.gz
 python3 - <<'PY'
-import re
 from pathlib import Path
 p = Path("doxyYoda/html/header.html")
 text = p.read_text(encoding="utf-8")
-text = re.sub(r"<!-- Antics analytics -->\s*", "", text)
-text = re.sub(
-    r'<script[^>]*src="https://antics-api\.turtletech\.us/antics\.js"[^>]*></script>\s*',
-    "",
-    text,
-)
-text = re.sub(r"<script>window\.antics=.*?</script>\s*", "", text, flags=re.S)
-text = re.sub(r"<!-- Snapper semantic line breaks reader toggle -->\s*", "", text)
-text = re.sub(
-    r'<script[^>]*src="https://snapper\.turtletech\.us/sembr\.js"[^>]*></script>\s*',
-    "",
-    text,
-)
+bare = '<script defer src="https://antics-api.turtletech.us/antics.js"></script>'
+token = '<script defer src="https://antics-api.turtletech.us/antics.js" data-token="5172993cd7f74675a9384d226aa77a98"></script>'
+snapper = '<script defer src="https://snapper.turtletech.us/sembr.js"></script>'
+if text.count(bare) != 1:
+    raise SystemExit("Expected one Antics script in the doxyYoda header")
+if snapper not in text:
+    raise SystemExit("Snapper sembr.js missing from header")
+text = text.replace(bare, token, 1)
 marker = "<!-- doxyyoda:head-extra -->"
 if marker not in text:
     raise SystemExit("doxyyoda head-extra marker missing")
@@ -76,6 +70,8 @@ PY
 cd ../
 rm -rf html
 doxygen apidocs/Doxygen-featom.cfg
+mkdir -p html/badges
+cp -a images/badges/. html/badges/
 if [ -d apidocs/doxyYoda/fonts ]; then
   mkdir -p html/fonts
   cp -a apidocs/doxyYoda/fonts/. html/fonts/
@@ -85,6 +81,10 @@ cp apidocs/.well-known/security.txt html/.well-known/security.txt
 python3 apidocs/publish_manual.py
 test -f html/index.html
 test -f html/featom-hero.svg
+test -f html/badges/antics-badge.svg
+test -f html/badges/meerkat-badge.svg
+test -f html/badges/snapper-badge.svg
+test -f html/badges/ookcite-badge.svg
 test -f html/.nojekyll
 test -f html/robots.txt
 test -f html/llms.txt
@@ -94,6 +94,6 @@ test -f html/.well-known/agent-skills/index.json
 test -f html/.well-known/agent-skills/featom/SKILL.md
 test -f html/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2
 grep -F -q 'doxyyoda-hero' html/index.html
-! grep -F -q 'antics-api.turtletech.us' html/index.html
-! grep -F -q 'snapper.turtletech.us' html/index.html
+grep -F -q 'data-token="5172993cd7f74675a9384d226aa77a98"' html/index.html
+grep -F -q 'https://snapper.turtletech.us/sembr.js' html/index.html
 python3 -m http.server --bind 127.0.0.1 8000 -d html
